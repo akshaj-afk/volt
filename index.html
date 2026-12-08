@@ -3377,6 +3377,14 @@ html:not([data-mode="cli"]) .home-hero p { margin: 0 auto; max-width: 52ch; text
       <div class="kv"><span>Toggle thinking</span><b><kbd>Alt</kbd> <kbd>T</kbd></b></div>
       <div class="kv"><span>Stop answering</span><b><kbd>Esc</kbd></b></div>
     </section>
+
+    <section>
+      <div class="set-label">About</div>
+      <p class="set-note"><b>Kepler</b> — built by <b>MANEX</b>.</p>
+      <p class="set-note">Kepler is a local-first AI workspace for chat, projects, and study. Your chats and settings are stored on your device unless you sign in to sync them to your account.</p>
+      <p class="set-note"><b>Privacy</b>: Messages you send are transmitted to the model provider you select to generate a response. Connected project files/snippets you choose to use may also be sent for that purpose. Do not share secrets you do not want processed by a third-party provider. Kepler does not sell your personal data.</p>
+      <p class="set-note"><b>Model providers</b>: OpenRouter, Kilo, Pollinations, LLM7, and Anthropic (Claude, via your connected account). Availability and model limits depend on each provider.</p>
+    </section>
   </div>
   <div class="sheet-actions">
     <span class="spacer"></span>
@@ -3903,9 +3911,8 @@ const MODELS = [AUTO_MODEL];
 /* MANEX's Cation agent. Its API key lives on the server (api/cation.js), never in this page. */
 const CATION_ID = 'cation';
 const CATION_MODEL = { group: 'Agents', id: CATION_ID, name: 'Cation (MANEX)' };
-const FIXED_PROVIDER_MODELS = [
-  { group: 'General', id: 'pollinations:openai-fast', name: 'GPT-6 Luna' }
-];
+// Only freely available models are shown in the picker.
+const FIXED_PROVIDER_MODELS = [];
 
 function groupForModel(m) {
   const s = (m.id + ' ' + (m.name || '')).toLowerCase();
@@ -4242,7 +4249,7 @@ function dedupeModels(list) {
 }
 function visibleModels() {
   return dedupeModels([
-    ...freeCatalog, ...kiloCatalog, ...pollinationsCatalog, ...puterCatalog, ...llm7Catalog, ...localCatalog
+    ...freeCatalog, ...kiloCatalog, ...pollinationsCatalog, ...puterCatalog, ...llm7Catalog
   ]).sort((a, b) => a.name.localeCompare(b.name));
 }
 const isCodingModel = m => /coder|coding|\bcode\b|programming|software|developer|qwen|codestral|devstral|starcoder|codellama|flint|laguna|ernie.*flash|nemotron.*(ultra|lightning)|north.*code/i.test(`${m.id || ''} ${m.name || ''} ${m.description || ''}`);
@@ -4296,15 +4303,11 @@ const LOCAL_MODEL_SERVERS = [
   { name: 'vLLM', base: 'http://localhost:8000' }
 ];
 async function loadProviderModels() {
-  const [openRouter, kilo, pollinations, llm7, ...locals] = await Promise.all([
+  const [openRouter, kilo, pollinations, llm7] = await Promise.all([
     fetchCatalogue('https://openrouter.ai/api/v1/models', 8000),
     fetchCatalogue(KILO_GATEWAY_BASE + 'models', 4000),
     fetchCatalogue('https://text.pollinations.ai/models', 5000),
-    fetchCatalogue('/api/news?provider=llm7&models=1', 9000),
-    ...LOCAL_MODEL_SERVERS.map(async server => ({
-      server,
-      models: await fetchCatalogue(server.base + '/v1/models', 750)
-    }))
+    fetchCatalogue('/api/news?provider=llm7&models=1', 9000)
   ]);
   const freeLive = openRouter.filter(m =>
     isChatModel(m) && /:free$/i.test(m.id) &&
@@ -4336,16 +4339,9 @@ async function loadProviderModels() {
       name: String(m.id).replace(/^[^/]+\//, '')
     }));
   llm7Catalog = sortModels(llm7Live.length ? llm7Live : fallbackEntries('llm7'));
+  // Anthropic Claude models (free to use with connected account).
   puterCatalog = sortModels(PUTER_MODELS.map(m => ({ ...m })));
   localCatalog = [];
-  for (const { server, models } of locals) {
-    for (const m of models.filter(isChatModel)) {
-      const id = 'local:' + encodeURIComponent(server.base) + ':' + m.id;
-      localCatalog.push({ group: 'Local', id, name: m.name || m.id, localModel: m.id, localBase: server.base });
-    }
-  }
-  sortModels(localCatalog);
-  /* Keep local endpoint metadata for the selected model after dropdown rebuilds. */
   syncCodeModels();
 }
 async function loadFreeModels() {
@@ -6718,6 +6714,13 @@ async function send(text) {
   if (prefs.cli) cliEchoes = [];
   if ((!text && !pending.length) || busy) return;
   if (guestLimitReached()) { toast('Sign in to keep chatting.'); return requireSignIn(); }
+  const useModel = oneShotModel || selectedModel();
+  if (String(useModel).startsWith('puter:') && !(window.puter?.auth && typeof window.puter.auth.isSignedIn === 'function' && window.puter.auth.isSignedIn())) {
+    openSettings();
+    renderPuterAccount();
+    toast('Connect your account in Settings to use Anthropic models.');
+    return;
+  }
   if (!text) text = 'Please review the attached file(s).';
   stopSpeaking();
   els.input.value = ''; autosize();
