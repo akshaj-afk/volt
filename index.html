@@ -3885,9 +3885,7 @@ const MODELS = [AUTO_MODEL];
 const CATION_ID = 'cation';
 const CATION_MODEL = { group: 'Agents', id: CATION_ID, name: 'Cation (MANEX)' };
 const FIXED_PROVIDER_MODELS = [
-  KILO_AUTO_MODEL,
-  { group: 'Automatic', id: 'vireonix:auto', name: 'Free Auto' },
-  { group: 'General', id: 'pollinations:openai', name: 'Free text' }
+  { group: 'General', id: 'pollinations:openai-fast', name: 'GPT-6 Luna' }
 ];
 
 function groupForModel(m) {
@@ -3970,8 +3968,9 @@ function webllmSSEResponse(id, messages, signal) {
    models; paid and local entries appear only when explicitly selected. */
 let freeCatalog = [];
 let kiloCatalog = [];
+let pollinationsCatalog = [];
 let localCatalog = [];
-function visibleModels() { return [...freeCatalog, ...kiloCatalog, ...localCatalog]; }
+function visibleModels() { return [...freeCatalog, ...kiloCatalog, ...pollinationsCatalog, ...localCatalog]; }
 const isCodingModel = m => /coder|coding|\bcode\b|programming|software|developer|qwen|codestral|devstral|starcoder|codellama|flint|laguna|ernie.*flash|nemotron.*(ultra|lightning)|north.*code/i.test(`${m.id || ''} ${m.name || ''} ${m.description || ''}`);
 function syncCodeModels() {
   MODELS.length = 0;
@@ -3996,7 +3995,7 @@ async function fetchCatalogue(url, timeoutMs = 1400) {
     const r = await fetch(url, { signal: ctrl.signal });
     if (!r.ok) return [];
     const data = await r.json();
-    return Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : [];
+    return Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : [];
   } catch { return []; }
   finally { clearTimeout(timer); }
 }
@@ -4018,9 +4017,10 @@ const LOCAL_MODEL_SERVERS = [
   { name: 'vLLM', base: 'http://localhost:8000' }
 ];
 async function loadProviderModels() {
-  const [openRouter, kilo, ...locals] = await Promise.all([
+  const [openRouter, kilo, pollinations, ...locals] = await Promise.all([
     fetchCatalogue('https://openrouter.ai/api/v1/models'),
     fetchCatalogue(KILO_GATEWAY_BASE + 'models'),
+    fetchCatalogue('https://text.pollinations.ai/models'),
     ...LOCAL_MODEL_SERVERS.map(async server => ({
       server,
       models: await fetchCatalogue(server.base + '/v1/models', 750)
@@ -4039,6 +4039,13 @@ async function loadProviderModels() {
     group: groupForModel(m), id: 'kilo:' + m.id,
     name: m.name || m.id
   })));
+  pollinationsCatalog = sortModels(pollinations
+    .filter(m => m?.tier === 'anonymous' && typeof m.name === 'string' && m.name !== 'openai-fast' &&
+      (!Array.isArray(m.output_modalities) || m.output_modalities.includes('text')))
+    .map(m => {
+      const title = String(m.description || m.name).split(',')[0].trim();
+      return { group: groupForModel({ id: m.name, name: title }), id: 'pollinations:' + m.name, name: title };
+    }));
   localCatalog = [];
   for (const { server, models } of locals) {
     for (const m of models.filter(isChatModel)) {
@@ -5849,7 +5856,7 @@ const OVH_GATEWAY_BASE = '/api/ovh?path=';
 /* The fixed front of the chain, in order. Every other model follows it, then the OpenRouter router. */
 const AUTO_HEAD = [
   { model: 'kilo:kilo-auto/free', url: KILO_GATEWAY_BASE + 'chat/completions', wire: 'kilo-auto/free', limit: 12000, size: 'large' },
-  { model: 'pollinations:openai', url: '/api/pollinations', wire: 'openai', limit: 12000 },
+  { model: 'pollinations:openai-fast', url: '/api/pollinations', wire: 'openai-fast', limit: 12000 },
 ];
 /* Reads a model's size in billions of parameters from its name, e.g. "Qwen3-8B" gives 8. Unknown gives null. */
 function paramsFromName(m) {
