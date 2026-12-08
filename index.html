@@ -3841,7 +3841,16 @@ function buildSystemPrompt() {
   if (pj) p += `\n\nProject: ${pj.name}.` + (pj.instructions ? ` Project instructions (follow them in this chat): ${pj.instructions}` : '');
   if (skill && skill.prompt) p += `\n\nActive skill (${skill.name}): ${skill.prompt}`;
   const kb = KNOWLEDGE_BASE.trim();
-  if (kb) p += `\n\n=== KNOWLEDGE BASE (always applies to every conversation) ===\n${kb}\n=== END KNOWLEDGE BASE ===`;
+  const lastUserMessage = [...(activeChat?.messages || [])].reverse().find(m => m?.role === 'user');
+  const lastUserText = typeof lastUserMessage?.content === 'string'
+    ? lastUserMessage.content
+    : Array.isArray(lastUserMessage?.content)
+      ? lastUserMessage.content.filter(part => part?.type === 'text').map(part => part.text || '').join(' ')
+      : '';
+  const mentionsManexTopic = /(^|[^a-z0-9])(?:manex|surfer\s*(?:x|6|pro)|contextos|devden|quillo(?:\s+pro)?|taskora|codeforge|inkspire|sodium(?:\s+v26)?|calc(?:\s+2(?:\.0)?)?|cation(?:\s+api)?|kepler(?:\s+ai)?|electrium|lumina|hydron|pixella|gamma|woodz\s*m14|tabs\s*(?:16|19|20|395|23)|arcline|solaris)(?=$|[^a-z0-9])/i.test(lastUserText);
+  if (kb && mentionsManexTopic) {
+    p += `\n\n=== MANEX AND PRODUCT REFERENCE (included for this relevant question) ===\n${kb}\n=== END MANEX AND PRODUCT REFERENCE ===`;
+  }
   return p;
 }
 
@@ -3877,6 +3886,14 @@ const CATION_ID = 'cation';
 const CATION_MODEL = { group: 'Agents', id: CATION_ID, name: 'Cation (MANEX)' };
 /* LLM7 (llm7.io): a free OpenAI-compatible model, served through api/llm7.js. */
 const LLM7_MODEL = { group: 'Free providers', id: 'llm7:default', name: 'LLM7' };
+const FIXED_PROVIDER_MODELS = [
+  KILO_AUTO_MODEL,
+  { group: 'Keyless · Vireonix', id: 'vireonix:auto', name: 'Auto · public fair-use' },
+  { group: 'Pollinations', id: 'pollinations:openai', name: 'OpenAI (Pollinations)' },
+  { group: 'OVHcloud', id: 'ovh:Qwen3.5-9B', name: 'Qwen3.5-9B' },
+  { group: 'OVHcloud', id: 'ovh:Qwen3.6-27B', name: 'Qwen3.6-27B' },
+  { group: 'Groq', id: 'groq:llama-3.1-8b-instant', name: 'Llama 3.1 8B Instant' }
+];
 
 function groupForModel(m) {
   const s = (m.id + ' ' + (m.name || '')).toLowerCase();
@@ -3954,13 +3971,16 @@ function webllmSSEResponse(id, messages, signal) {
   return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
 }
 
-/* The model list: Auto, Cation and the live catalogue. Code mode changes the prompt, not the model list. */
+/* Provider catalogues share one picker. Auto's fallback chain stays limited to free OpenRouter
+   models; paid and local entries appear only when explicitly selected. */
 let freeCatalog = [];
-function visibleModels() { return freeCatalog; }
+let kiloCatalog = [];
+let localCatalog = [];
+function visibleModels() { return [...freeCatalog, ...kiloCatalog, ...localCatalog]; }
 const isCodingModel = m => /coder|coding|\bcode\b|programming|software|developer|qwen|codestral|devstral|starcoder|codellama|flint|laguna|ernie.*flash|nemotron.*(ultra|lightning)|north.*code/i.test(`${m.id || ''} ${m.name || ''} ${m.description || ''}`);
 function syncCodeModels() {
   MODELS.length = 0;
-  MODELS.push(AUTO_MODEL, CATION_MODEL, LLM7_MODEL, ...visibleModels());
+  MODELS.push(AUTO_MODEL, CATION_MODEL, LLM7_MODEL, ...FIXED_PROVIDER_MODELS, ...visibleModels());
   const known = MODELS.some(m => m.id === prefs.model) || (prefs.customId && prefs.model === prefs.customId);
   if (!known) { prefs.model = AUTO_MODEL.id; persist(); }
   buildModelSelect();
@@ -3974,18 +3994,64 @@ function setCodeMode(on) {
   renderStatePills();
   toast(prefs.codeMode ? 'Code mode on.' : 'Code mode off.');
 }
-async function loadFreeModels() {
+async function fetchCatalogue(url, timeoutMs = 1400) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const r = await fetch('https://openrouter.ai/api/v1/models');
-    if (!r.ok) throw new Error('catalogue unavailable');
-    const { data } = await r.json();
-    const list = data
-      .filter(m => m.id.endsWith(':free') && !isBlockedModel(m.id))
-      .map(m => ({ group: groupForModel(m), id: m.id, name: (m.name || m.id).replace(/^[^:]*:\s*/, '') }))
-      .sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
-    if (list.length) freeCatalog = list;
-  } catch { /* keep the fallback list */ }
+    const r = await fetch(url, { signal: ctrl.signal });
+    if (!r.ok) return [];
+    const data = await r.json();
+    return Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : [];
+  } catch { return []; }
+  finally { clearTimeout(timer); }
+}
+function isChatModel(m) {
+  const id = String(m?.id || '');
+  const text = `${id} ${m?.name || ''}`;
+  const modality = String(m?.architecture?.modality || '').toLowerCase();
+  return !!id && !isBlockedModel(id) && !NON_CHAT_MODEL.test(text) &&
+    (!modality || /text|image/.test(modality));
+}
+function sortModels(list) {
+  return list.sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
+}
+const LOCAL_MODEL_SERVERS = [
+  { name: 'Ollama', base: 'http://localhost:11434' },
+  { name: 'LM Studio', base: 'http://localhost:1234' },
+  { name: 'Jan', base: 'http://localhost:1337' },
+  { name: 'Local OpenAI server', base: 'http://localhost:8080' },
+  { name: 'vLLM', base: 'http://localhost:8000' }
+];
+async function loadProviderModels() {
+  const [openRouter, kilo, ...locals] = await Promise.all([
+    fetchCatalogue('https://openrouter.ai/api/v1/models'),
+    fetchCatalogue(KILO_GATEWAY_BASE + 'models'),
+    ...LOCAL_MODEL_SERVERS.map(async server => ({
+      server,
+      models: await fetchCatalogue(server.base + '/v1/models', 750)
+    }))
+  ]);
+  freeCatalog = sortModels(openRouter.filter(isChatModel).map(m => ({
+    group: 'OpenRouter · ' + groupForModel(m), id: m.id,
+    name: (m.name || m.id).replace(/^[^:]*:\s*/, '')
+  })));
+  kiloCatalog = sortModels(kilo.filter(isChatModel).map(m => ({
+    group: 'Kilo Gateway · ' + groupForModel(m), id: 'kilo:' + m.id,
+    name: m.name || m.id
+  })));
+  localCatalog = [];
+  for (const { server, models } of locals) {
+    for (const m of models.filter(isChatModel)) {
+      const id = 'local:' + encodeURIComponent(server.base) + ':' + m.id;
+      localCatalog.push({ group: server.name + ' · Local', id, name: m.name || m.id, localModel: m.id, localBase: server.base });
+    }
+  }
+  sortModels(localCatalog);
+  /* Keep local endpoint metadata for the selected model after dropdown rebuilds. */
   syncCodeModels();
+}
+async function loadFreeModels() {
+  await loadProviderModels();
 }
 const SUGGESTION_POOL = [
   'Explain how a neural network learns, in plain terms',
@@ -5686,9 +5752,11 @@ function providerName(model) {
   if (id === AUTO_MODEL.id) return 'OpenRouter';
   if (id.startsWith('kilo:')) return 'Kilo';
   if (id.startsWith('pollinations:')) return 'Pollinations';
+  if (id.startsWith('vireonix:')) return 'Vireonix';
   if (id.startsWith('groq:')) return 'Groq';
   if (id.startsWith('llm7:')) return 'LLM7';
   if (id.startsWith('ovh:')) return 'OVHcloud ' + id.slice(4);
+  if (id.startsWith('local:')) return 'Local model';
   if (id === CATION_ID) return 'Cation';
   if (id.startsWith('webllm:') || WEBLLM_MODELS[id]) return 'the in-browser model';
   return 'the model provider';
@@ -5698,9 +5766,11 @@ function providerKey(model) {
   const id = String(model || '');
   if (id.startsWith('kilo:')) return 'kilo';
   if (id.startsWith('pollinations:')) return 'pollinations';
+  if (id.startsWith('vireonix:')) return 'vireonix';
   if (id.startsWith('groq:')) return 'groq';
   if (id.startsWith('llm7:')) return 'llm7';
   if (id.startsWith('ovh:')) return 'ovh';
+  if (id.startsWith('local:')) return 'local';
   if (id === CATION_ID) return 'cation';
   if (id.startsWith('webllm:') || WEBLLM_MODELS[id]) return 'webllm';
   return 'openrouter';
@@ -5812,7 +5882,7 @@ function autoChain() {
   const head = prefs.thinking === true ? [...large, ...other, ...small] : [...small, ...other, ...large];
   const seen = new Set(head.map(p => p.model));
   let rest = freeCatalog
-    .filter(m => m.id && m.id !== AUTO_MODEL.id && !seen.has(m.id))
+    .filter(m => m.id && m.id.endsWith(':free') && m.id !== AUTO_MODEL.id && !seen.has(m.id))
     .map(m => ({ model: m.id, url: '/api/chat', wire: m.id, limit: 10000, params: paramsFromName(m) }));
   if (prefs.thinking !== true) rest.sort((a, b) => (a.params ?? Infinity) - (b.params ?? Infinity));
   rest = rest.map(({ params, ...r }) => r);
@@ -5962,6 +6032,19 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
     res = takeChainResult(await autoChainFetch(reqMessages, ctrl), tgt);
   } else if (useModel.startsWith('groq:')) {
     res = await viaProvider('/api/voice?action=llm', { model: useModel.slice(5), messages: textOnlyMessages(reqMessages) });
+  } else if (useModel.startsWith('pollinations:')) {
+    res = await viaProvider('/api/pollinations', { model: useModel.slice('pollinations:'.length), messages: reqMessages });
+  } else if (useModel.startsWith('vireonix:')) {
+    res = await viaProvider('https://vireonix.ai/v1/chat/completions', {
+      model: useModel.slice('vireonix:'.length), stream: true, messages: reqMessages
+    });
+  } else if (useModel.startsWith('ovh:')) {
+    res = await viaProvider(OVH_GATEWAY_BASE + 'chat/completions', {
+      model: useModel.slice('ovh:'.length), stream: true,
+      ...(prefs.thinking === true ? { reasoning: { effort: 'low' } } : {}),
+      ...(typeof prefs.temp === 'number' && prefs.temp !== 1 ? { temperature: prefs.temp } : {}),
+      messages: reqMessages
+    });
   } else if (useModel.startsWith('llm7:')) {
     res = await viaProvider('/api/llm7', { model: useModel.slice(5), stream: true, messages: reqMessages });
   } else if (useModel === CATION_ID) {
@@ -5974,6 +6057,16 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
     res = await viaProvider(KILO_GATEWAY_BASE + 'chat/completions', {
       model: useModel.slice('kilo:'.length),
       stream: true,
+      ...(prefs.thinking === true ? { reasoning: { effort: 'low' } } : {}),
+      ...(typeof prefs.temp === 'number' && prefs.temp !== 1 ? { temperature: prefs.temp } : {}),
+      messages: reqMessages
+    });
+  } else if (useModel.startsWith('local:')) {
+    const sep = useModel.indexOf(':', 6);
+    const base = decodeURIComponent(useModel.slice(6, sep));
+    const model = useModel.slice(sep + 1);
+    res = await viaProvider(base + '/v1/chat/completions', {
+      model, stream: true,
       ...(prefs.thinking === true ? { reasoning: { effort: 'low' } } : {}),
       ...(typeof prefs.temp === 'number' && prefs.temp !== 1 ? { temperature: prefs.temp } : {}),
       messages: reqMessages
