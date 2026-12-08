@@ -780,6 +780,7 @@ function withWebContext(messages, lastIdx, queries, results, finalRound) {
       'that may have changed. Cite the results you rely on inline as [1], [2], etc., and finish with a short ' +
       '"Sources" list giving the title and URL of each result you cited. ' +
       'Never write out search queries, "searchquery", JSON, or tool-call text in your reply. ' +
+      'Do not say you lack live data, cannot browse, or cannot access the internet: these results ARE live web data fetched just now. ' +
       (finalRound
         ? 'Searching is finished: answer now with what is below. If it does not fully answer the question, give what it does say, say what is missing, and fill gaps from general knowledge while noting that it may be out of date. '
         : 'If these results are clearly not enough, call the web_search tool with a better query instead of answering; otherwise answer now. ') +
@@ -787,8 +788,36 @@ function withWebContext(messages, lastIdx, queries, results, finalRound) {
       (context || '(No usable results were found.)')
   };
   const out = messages.slice();
+  // Small models often ignore system messages, so the user's own message also points at the results.
+  if (results.length) {
+    const reminder = `\n\n(Live web results [1]-[${results.length}] were provided above. Answer from them and cite them.)`;
+    const um = out[lastIdx];
+    if (typeof um?.content === 'string') out[lastIdx] = { ...um, content: um.content + reminder };
+    else if (Array.isArray(um?.content)) out[lastIdx] = { ...um, content: [...um.content, { type: 'text', text: reminder.trim() }] };
+  }
   out.splice(lastIdx, 0, system);
   return out;
+}
+
+// Universal route for every model/provider:
+// POST /api/news?ground=1  { messages, webSearch? }  ->  { searched, queries, sources, messages, debug }
+// Send the returned `messages` to any chat model instead of the originals and it answers from live web results.
+async function handleGroundRequest(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' });
+  const payload = await requestBody(req);
+  const { messages } = payload;
+  if (!Array.isArray(messages) || !messages.length) return res.status(400).json({ error: 'No messages.' });
+  const recent = messages.slice(-30);
+  const web = await augmentWithWeb(recent, payload);
+  const searched = Boolean(web.query);
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({
+    searched,
+    queries: web.query ? [web.query] : [],
+    sources: web.results.map(r => ({ title: r.title, url: r.url, source: r.source })),
+    messages: searched ? withWebContext(recent, web.lastIdx, web.query ? [web.query] : [], web.results, true) : recent,
+    debug: web.debug
+  });
 }
 
 // Lets the frontend show source chips if it wants to (header values are URI-encoded JSON).
@@ -1058,6 +1087,7 @@ export default async function handler(req, res) {
   if (provider === 'pollinations') return handlePollinations(req, res);
   if (provider === 'llm7') return handleLLM7(req, res);
   if (provider) return res.status(404).json({ error: 'Unknown provider route.' });
+  if (String(req.query?.ground || '') === '1') return handleGroundRequest(req, res);
   if (req.method !== 'GET') return res.status(405).json({ error: 'Use GET.' });
   if (String(req.query?.read || '') === '1') return handleReadRequest(req, res);
   if (String(req.query?.web || '') === '1') return handleWebSearchRequest(req, res);
