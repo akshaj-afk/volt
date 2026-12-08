@@ -3288,11 +3288,39 @@ html:not([data-mode="cli"]) .home-hero p { margin: 0 auto; max-width: 52ch; text
     <section>
       <div class="set-label">Anthropic models</div>
       <div class="kv"><span>Account</span><b id="puterAccountStatus">Checking...</b></div>
-      <p class="set-note" id="puterAccountNote">Connect your account to use Anthropic Claude models in Kepler. You may be asked to verify your phone number in the sign-in window.</p>
+      <p class="set-note" id="puterAccountNote">Connect your account to use Anthropic Claude models in Kepler. This uses the connected account session (credits may be limited). For your own Anthropic API billing/key, add an Anthropic BYOK key below.</p>
       <div class="btn-row">
         <button id="puterSignIn" type="button">Connect account</button>
         <button id="puterSignOut" type="button" hidden>Disconnect</button>
       </div>
+    </section>
+
+    <section>
+      <div class="set-label">BYOK (your own API key)</div>
+      <p class="set-note">Use your own provider account. Keys are stored only in this browser and sent only to the selected provider.</p>
+      <label class="set-field">Anthropic API key<input id="setAnthropicKey" type="password" autocomplete="off" placeholder="sk-ant-..." /></label>
+      <p class="set-note">When an Anthropic key is saved, Claude BYOK models appear in the model picker and use your own Anthropic account/credits.</p>
+      <label class="set-field">OpenAI-compatible base URL (optional)<input id="setByokBase" placeholder="https://api.openai.com/v1" /></label>
+      <label class="set-field">OpenAI-compatible API key (optional)<input id="setByokKey" type="password" autocomplete="off" placeholder="sk-..." /></label>
+      <label class="set-field">Custom BYOK model name (optional)<input id="setByokModel" placeholder="gpt-4o-mini / llama-3.1-8b / claude-3-5-sonnet-latest" /></label>
+      <div class="btn-row">
+        <button id="saveByok" type="button">Save BYOK</button>
+        <button id="clearByok" type="button">Clear BYOK</button>
+      </div>
+      <p class="set-note" id="byokStatus"></p>
+    </section>
+
+    <section>
+      <div class="set-label">Local models</div>
+      <p class="set-note">Use models running on this device (Ollama, LM Studio, Jan, vLLM, or any OpenAI-compatible local server). Kepler detects local servers automatically. Download/load the model in your local app first (for example in Ollama: <code>ollama pull llama3.2</code>), then select it here.</p>
+      <label class="set-field">Local server base URL<input id="setLocalBase" placeholder="http://localhost:11434" /></label>
+      <label class="set-field">Local model name<input id="setLocalModel" placeholder="llama3.2 / qwen2.5-coder / claude" /></label>
+      <div class="btn-row">
+        <button id="addLocalModel" type="button">Add local model</button>
+        <button id="refreshLocalModels" type="button">Refresh local models</button>
+      </div>
+      <p class="set-note" id="localStatus">Local models are private to your computer. Large models may take time to download/load in your local model app.</p>
+      <div class="mem-list" id="localModelList"></div>
     </section>
 
     <section>
@@ -3383,7 +3411,7 @@ html:not([data-mode="cli"]) .home-hero p { margin: 0 auto; max-width: 52ch; text
       <p class="set-note"><b>Kepler</b> — built by <b>MANEX</b>.</p>
       <p class="set-note">Kepler is a local-first AI workspace for chat, projects, and study. Your chats and settings are stored on your device unless you sign in to sync them to your account.</p>
       <p class="set-note"><b>Privacy</b>: Messages you send are transmitted to the model provider you select to generate a response. Connected project files/snippets you choose to use may also be sent for that purpose. Do not share secrets you do not want processed by a third-party provider. Kepler does not sell your personal data.</p>
-      <p class="set-note"><b>Model providers</b>: OpenRouter, Kilo, Pollinations, LLM7, and Anthropic (Claude, via your connected account). Availability and model limits depend on each provider.</p>
+      <p class="set-note"><b>Model providers</b>: OpenRouter, Kilo, Pollinations, LLM7, Anthropic (Claude), plus your own BYOK providers and local models (Ollama/LM Studio/etc.). Availability and limits depend on each provider or your own key/device.</p>
     </section>
   </div>
   <div class="sheet-actions">
@@ -4057,6 +4085,7 @@ async function refreshPuterAccount({ quiet = false } = {}) {
     if (!quiet) console.warn('Anthropic account status check failed:', err);
   }
   renderPuterAccount();
+  wireByokSettings();
   return puterAccount;
 }
 function renderPuterAccount() {
@@ -4247,9 +4276,45 @@ function dedupeModels(list) {
     return true;
   });
 }
+function byokCatalog() {
+  const out = [];
+  const aKey = String(prefs.anthropicKey || '').trim();
+  if (aKey) {
+    out.push(
+      { group: 'BYOK', id: 'anthropic:claude-sonnet-4-20250514', name: 'Claude Sonnet 4 (BYOK)' },
+      { group: 'BYOK', id: 'anthropic:claude-3-7-sonnet-latest', name: 'Claude 3.7 Sonnet (BYOK)' },
+      { group: 'BYOK', id: 'anthropic:claude-3-5-haiku-latest', name: 'Claude 3.5 Haiku (BYOK)' },
+      { group: 'BYOK', id: 'anthropic:claude-opus-4-1-20250805', name: 'Claude Opus 4.1 (BYOK)' }
+    );
+  }
+  const base = String(prefs.byokBase || '').trim();
+  const model = String(prefs.byokModel || '').trim();
+  if (base && model) out.push({ group: 'BYOK', id: 'byok:' + encodeURIComponent(base) + ':' + model, name: model + ' (BYOK)' });
+  for (const m of (prefs.byokModels || [])) {
+    if (m?.base && m?.model) out.push({ group: 'BYOK', id: 'byok:' + encodeURIComponent(m.base) + ':' + m.model, name: (m.name || m.model) + ' (BYOK)' });
+  }
+  return out;
+}
+function customLocalCatalog() {
+  const list = (prefs.customLocalModels || []).filter(m => m?.base && m?.model).map(m => ({
+    group: 'Local', id: 'local:' + encodeURIComponent(m.base) + ':' + m.model, name: (m.name || m.model) + ' (Local)'
+  }));
+  // Convenience preset for a local Claude-named model served by Ollama/compatible server.
+  // (Real Anthropic Claude weights are not downloadable; this uses your local server's model named "claude" if you have one.)
+  list.push({ group: 'Local', id: 'local:' + encodeURIComponent('http://localhost:11434') + ':claude', name: 'Claude (Local server/Ollama)' });
+  // In-browser local models (free, runs on this device via WebGPU when available).
+  list.push(
+    { group: 'Local', id: 'webllm:qwen2.5-coder-1.5b', name: 'Qwen2.5 Coder 1.5B (In-browser local)' },
+    { group: 'Local', id: 'webllm:qwen2.5-coder-0.5b', name: 'Qwen2.5 Coder 0.5B (In-browser local)' }
+  );
+  return list;
+}
 function visibleModels() {
   return dedupeModels([
-    ...freeCatalog, ...kiloCatalog, ...pollinationsCatalog, ...puterCatalog, ...llm7Catalog
+    ...freeCatalog, ...kiloCatalog, ...pollinationsCatalog, ...llm7Catalog,
+    ...localCatalog, ...customLocalCatalog(),
+    ...byokCatalog(),
+    ...puterCatalog
   ]).sort((a, b) => a.name.localeCompare(b.name));
 }
 const isCodingModel = m => /coder|coding|\bcode\b|programming|software|developer|qwen|codestral|devstral|starcoder|codellama|flint|laguna|ernie.*flash|nemotron.*(ultra|lightning)|north.*code/i.test(`${m.id || ''} ${m.name || ''} ${m.description || ''}`);
@@ -4302,12 +4367,76 @@ const LOCAL_MODEL_SERVERS = [
   { name: 'Local OpenAI server', base: 'http://localhost:8080' },
   { name: 'vLLM', base: 'http://localhost:8000' }
 ];
+
+function renderLocalModels() {
+  const box = $('localModelList');
+  if (!box) return;
+  const custom = prefs.customLocalModels || [];
+  const detected = localCatalog || [];
+  const items = [
+    ...custom.map((m, i) => ({ label: `${m.name || m.model} (custom)`, sub: m.base, idx: i })),
+    ...detected.slice(0, 30).map(m => ({ label: m.name, sub: m.localBase || '', idx: -1 }))
+  ];
+  if (!items.length) { box.innerHTML = '<p class="set-note">No local models detected yet. Start Ollama/LM Studio or add one manually.</p>'; return; }
+  box.innerHTML = items.map(it => `<div class="mem-row"><span style="min-width:0"><b style="display:block;font-size:13px">${esc(it.label)}</b><span class="set-note" style="margin:0;display:block;overflow:hidden;text-overflow:ellipsis">${esc(it.sub || '')}</span></span>${it.idx >= 0 ? `<button type="button" data-rm-local="${it.idx}">Remove</button>` : ''}</div>`).join('');
+  box.querySelectorAll('[data-rm-local]').forEach(btn => btn.addEventListener('click', () => {
+    const i = Number(btn.dataset.rmLocal);
+    prefs.customLocalModels = (prefs.customLocalModels || []).filter((_, idx) => idx !== i);
+    persist(); renderLocalModels(); syncCodeModels();
+  }));
+}
+function syncByokUI() {
+  const a = $('setAnthropicKey'); if (a) a.value = prefs.anthropicKey || '';
+  const b = $('setByokBase'); if (b) b.value = prefs.byokBase || '';
+  const k = $('setByokKey'); if (k) k.value = prefs.byokKey || '';
+  const m = $('setByokModel'); if (m) m.value = prefs.byokModel || '';
+  const lb = $('setLocalBase'); if (lb) lb.value = prefs.localBase || 'http://localhost:11434';
+  const lm = $('setLocalModel'); if (lm) lm.value = prefs.localModel || '';
+  const s = $('byokStatus'); if (s) s.textContent = prefs.anthropicKey ? 'Anthropic BYOK key saved (stored in this browser).' : (prefs.byokBase && prefs.byokModel ? 'BYOK endpoint saved.' : 'No BYOK key saved.');
+}
+function wireByokSettings() {
+  syncByokUI();
+  renderLocalModels();
+  $('saveByok')?.addEventListener('click', () => {
+    prefs.anthropicKey = ($('setAnthropicKey')?.value || '').trim();
+    prefs.byokBase = ($('setByokBase')?.value || '').trim();
+    prefs.byokKey = ($('setByokKey')?.value || '').trim();
+    prefs.byokModel = ($('setByokModel')?.value || '').trim();
+    persist(); syncByokUI(); syncCodeModels();
+    toast('BYOK settings saved.');
+  });
+  $('clearByok')?.addEventListener('click', () => {
+    prefs.anthropicKey = ''; prefs.byokBase = ''; prefs.byokKey = ''; prefs.byokModel = '';
+    persist(); syncByokUI(); syncCodeModels();
+    toast('BYOK settings cleared.');
+  });
+  $('addLocalModel')?.addEventListener('click', () => {
+    const base = ($('setLocalBase')?.value || '').trim().replace(/\/$/, '');
+    const model = ($('setLocalModel')?.value || '').trim();
+    if (!base || !model) { toast('Enter a local server URL and model name.'); return; }
+    prefs.localBase = base; prefs.localModel = model;
+    const exists = (prefs.customLocalModels || []).some(m => m.base === base && m.model === model);
+    if (!exists) prefs.customLocalModels.push({ base, model, name: model });
+    persist(); syncByokUI(); renderLocalModels(); syncCodeModels();
+    toast('Local model added. Select it from the model picker.');
+  });
+  $('refreshLocalModels')?.addEventListener('click', async () => {
+    const st = $('localStatus'); if (st) st.textContent = 'Scanning local model servers...';
+    await loadProviderModels();
+    if (st) st.textContent = localCatalog.length ? `Detected ${localCatalog.length} local model(s).` : 'No local models detected. Make sure Ollama/LM Studio is running, then refresh.';
+    toast(localCatalog.length ? `Found ${localCatalog.length} local model(s).` : 'No local models detected.');
+  });
+}
 async function loadProviderModels() {
-  const [openRouter, kilo, pollinations, llm7] = await Promise.all([
+  const [openRouter, kilo, pollinations, llm7, ...locals] = await Promise.all([
     fetchCatalogue('https://openrouter.ai/api/v1/models', 8000),
     fetchCatalogue(KILO_GATEWAY_BASE + 'models', 4000),
     fetchCatalogue('https://text.pollinations.ai/models', 5000),
-    fetchCatalogue('/api/news?provider=llm7&models=1', 9000)
+    fetchCatalogue('/api/news?provider=llm7&models=1', 9000),
+    ...LOCAL_MODEL_SERVERS.map(async server => ({
+      server,
+      models: await fetchCatalogue(server.base + '/v1/models', 1200)
+    }))
   ]);
   const freeLive = openRouter.filter(m =>
     isChatModel(m) && /:free$/i.test(m.id) &&
@@ -4339,10 +4468,18 @@ async function loadProviderModels() {
       name: String(m.id).replace(/^[^/]+\//, '')
     }));
   llm7Catalog = sortModels(llm7Live.length ? llm7Live : fallbackEntries('llm7'));
-  // Anthropic Claude models (free to use with connected account).
+  // Anthropic Claude models (may require connected account / credits).
   puterCatalog = sortModels(PUTER_MODELS.map(m => ({ ...m })));
   localCatalog = [];
+  for (const { server, models } of (locals || [])) {
+    for (const m of (models || []).filter(isChatModel)) {
+      const id = 'local:' + encodeURIComponent(server.base) + ':' + m.id;
+      localCatalog.push({ group: 'Local', id, name: (m.name || m.id) + ' (Local)', localModel: m.id, localBase: server.base });
+    }
+  }
+  sortModels(localCatalog);
   syncCodeModels();
+  renderLocalModels();
 }
 async function loadFreeModels() {
   await loadProviderModels();
@@ -4393,10 +4530,12 @@ const els = {
 };
 
 let prefs = JSON.parse(localStorage.getItem('volt_prefs') || '{}');
-const PREF_DEFAULTS = { theme: 'dark', size: 'normal', width: 'normal', temp: 1, rate: 1, voice: '' };
+const PREF_DEFAULTS = { theme: 'dark', size: 'normal', width: 'normal', temp: 1, rate: 1, voice: '', anthropicKey: '', byokBase: '', byokKey: '', byokModel: '', localBase: 'http://localhost:11434', localModel: '' };
 for (const k in PREF_DEFAULTS) if (prefs[k] === undefined) prefs[k] = PREF_DEFAULTS[k];
 prefs.profile = Object.assign({ name: '', role: '', notes: '' }, prefs.profile);
 if (!Array.isArray(prefs.memory)) prefs.memory = [];
+if (!Array.isArray(prefs.customLocalModels)) prefs.customLocalModels = [];
+if (!Array.isArray(prefs.byokModels)) prefs.byokModels = [];
 // Search is optional. Reset the old forced-on setting once so code prompts stay focused.
 if (prefs.webVersion !== 4) { prefs.web = false; prefs.webVersion = 4; }
 if (typeof prefs.web !== 'boolean') prefs.web = false;
@@ -6169,6 +6308,13 @@ function chainFailureError(failures) {
 }
 function friendlyError(err, model) {
   console.warn('Kepler request failed:', err?.message || err, 'model:', model || '(none)');
+  const msg = String(err?.message || err || '').toLowerCase();
+  if (/quota|credit|insufficient|usage limit|limit exceeded|billing|payment required/.test(msg)) {
+    return 'This model/provider has no available credits or quota right now. Use a free model, add your own API key in Settings > BYOK, or use a local model.';
+  }
+  if (err?.status === 401 || err?.status === 403) {
+    return 'Access was denied by the model provider. Try another model, or connect/add your own key in Settings.';
+  }
   return "Couldn't generate a response. Please try again later.";
 }
 
@@ -6721,6 +6867,16 @@ async function send(text) {
     toast('Connect your account in Settings to use Anthropic models.');
     return;
   }
+  if (String(useModel).startsWith('anthropic:') && !String(prefs.anthropicKey || '').trim()) {
+    openSettings();
+    toast('Add your Anthropic API key in Settings > BYOK to use this Claude model.');
+    return;
+  }
+  if (String(useModel).startsWith('byok:') && !String(prefs.byokBase || '').trim() && !(prefs.byokModels||[]).length) {
+    openSettings();
+    toast('Add your BYOK provider details in Settings first.');
+    return;
+  }
   if (!text) text = 'Please review the attached file(s).';
   stopSpeaking();
   els.input.value = ''; autosize();
@@ -7235,7 +7391,7 @@ function shortModel(id) {
   if (id === CATION_ID) return 'Cation';
   const entry = MODELS.find(m => m.id === id);
   if (entry?.name) return entry.name;
-  return id.replace(/^(kilo|pollinations|llm7|puter|local|openrouter|groq|vireonix):/, '').replace(/:free$/, '').split('/').pop();
+  return id.replace(/^(kilo|pollinations|llm7|puter|local|openrouter|groq|vireonix|anthropic|byok):/, '').replace(/:free$/, '').split('/').pop();
 }
 
 /* Math: $...$, $$...$$, \(...\) and \[...\] are swapped for placeholders, then rendered by KaTeX */
