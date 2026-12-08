@@ -3960,7 +3960,7 @@ let freeCatalog = [];
 let kiloCatalog = [];
 let localCatalog = [];
 function visibleModels() { return [...freeCatalog, ...kiloCatalog, ...localCatalog]; }
-const isCodingModel = m => /coder|coding|\\bcode\\b|programming|software|developer|qwen|codestral|devstral|starcoder|codellama|flint|laguna|ernie.*flash|nemotron.*(ultra|lightning)|north.*code/i.test(`${m.id || ''} ${m.name || ''} ${m.description || ''}`);
+const isCodingModel = m => /coder|coding|\bcode\b|programming|software|developer|qwen|codestral|devstral|starcoder|codellama|flint|laguna|ernie.*flash|nemotron.*(ultra|lightning)|north.*code/i.test(`${m.id || ''} ${m.name || ''} ${m.description || ''}`);
 function syncCodeModels() {
   MODELS.length = 0;
   MODELS.push(AUTO_MODEL, CATION_MODEL, LLM7_MODEL, ...visibleModels());
@@ -4016,7 +4016,7 @@ async function loadProviderModels() {
   ]);
   freeCatalog = sortModels(openRouter.filter(isChatModel).map(m => ({
     group: 'OpenRouter · ' + groupForModel(m), id: m.id,
-    name: (m.name || m.id).replace(/^[^:]*:\\s*/, '')
+    name: (m.name || m.id).replace(/^[^:]*:\s*/, '')
   })));
   kiloCatalog = sortModels(kilo.filter(isChatModel).map(m => ({
     group: 'Kilo Gateway · ' + groupForModel(m), id: 'kilo:' + m.id,
