@@ -4034,10 +4034,11 @@ async function loadProviderModels() {
     name: (m.name || m.id).replace(/^[^:]*:\s*/, '')
   })));
   kiloCatalog = sortModels(kilo.filter(m =>
-    isChatModel(m) && m.id !== 'kilo-auto/free' && (/:free$/i.test(m.id) || /\/free$/i.test(m.id))
+    isChatModel(m) && m.id !== 'kilo-auto/free' &&
+    (m.isFree === true || (m.isFree == null && (/:free$/i.test(m.id) || /\/free$/i.test(m.id))))
   ).map(m => ({
     group: groupForModel(m), id: 'kilo:' + m.id,
-    name: m.name || m.id
+    name: (m.name || m.id).replace(/^[^:]+:\s*/, '')
   })));
   pollinationsCatalog = sortModels(pollinations
     .filter(m => m?.tier === 'anonymous' && typeof m.name === 'string' && m.name !== 'openai-fast' &&

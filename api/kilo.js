@@ -1,9 +1,9 @@
 // api/kilo.js
-// Vercel serverless proxy for Kilo Gateway (free models only).
+// Vercel serverless proxy for Kilo Gateway free models.
 // Volt's page calls /api/kilo?path=models and /api/kilo?path=chat/completions.
-// The Kilo API key stays on the server and is never sent to the browser.
+// Anonymous access works for free models; an optional Kilo API key stays on the server.
 
-const UPSTREAM = (process.env.KILO_GATEWAY_URL || 'https://api.kilo.ai/api/gateway').replace(/\/+$/, '');
+const UPSTREAM = (process.env.KILO_GATEWAY_URL || 'https://ai-gateway.kilo.ai/api/v1').replace(/\/+$/, '');
 
 // Only these routes are forwarded, so the proxy cannot be used for anything else.
 const ALLOWED = {
@@ -22,17 +22,12 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: `Use ${method} for ${path}.` });
   }
 
-  const key = process.env.KILO_API_KEY;
-  if (!key) {
-    return res.status(500).json({ error: 'KILO_API_KEY is not set in Vercel. Add it under Project Settings → Environment Variables, then redeploy.' });
-  }
-
   let upstream;
   try {
     upstream = await fetch(`${UPSTREAM}/${path}`, {
       method,
       headers: {
-        'Authorization': `Bearer ${key}`,
+        ...(process.env.KILO_API_KEY ? { 'Authorization': `Bearer ${process.env.KILO_API_KEY}` } : {}),
         'Content-Type': 'application/json',
         'Accept': method === 'POST' ? 'text/event-stream' : 'application/json'
       },
