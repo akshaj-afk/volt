@@ -5722,7 +5722,7 @@ async function webContext(question) {
   const q = rawQuestion.slice(0, 300);
   if (!q) return '';
   const fresh = needsFreshLookup(q);
-  const signal = AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined;
+  const signal = AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined;
   const [sx, news, wk] = directUrls.length
     ? [[], [], '']
     : await Promise.all([
