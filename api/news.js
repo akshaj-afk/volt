@@ -1,5 +1,5 @@
 // api/news.js
-// Keyless current-news search using Google News RSS. Results are cached briefly.
+// Google News search, website reading, and model provider proxies.
 function decodeXml(value) {
   return String(value || '')
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
@@ -76,11 +76,82 @@ async function handleReadRequest(req, res) {
     return res.status(502).json({ error: 'Could not reach the website reader.' });
   }
 }
+async function requestBody(req) {
+  if (typeof req.body !== 'string') return req.body || {};
+  try { return JSON.parse(req.body); } catch { return {}; }
+}
+async function handlePollinations(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' });
+  const { messages, model } = await requestBody(req);
+  if (!Array.isArray(messages) || !messages.length) return res.status(400).json({ error: 'No messages.' });
+  const body = {
+    model: typeof model === 'string' && model.length <= 64 ? model : 'openai',
+    messages: messages.slice(-30),
+    stream: true
+  };
+  try {
+    const upstream = await fetch('https://text.pollinations.ai/openai', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    if (!upstream.ok || !upstream.body) return res.status(upstream.status || 502).json({ error: `Pollinations returned HTTP ${upstream.status}.` });
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200);
+    const reader = upstream.body.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      res.write(Buffer.from(value));
+    }
+    return res.end();
+  } catch {
+    if (!res.headersSent) return res.status(502).json({ error: 'Could not reach Pollinations.' });
+    return res.end();
+  }
+}
+async function handleLLM7(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' });
+  const { messages, model, temperature } = await requestBody(req);
+  if (!Array.isArray(messages) || !messages.length) return res.status(400).json({ error: 'No messages.' });
+  const id = typeof model === 'string' && /^[A-Za-z0-9._\/-]{1,80}$/.test(model)
+    ? model
+    : (process.env.LLM7_MODEL || 'default');
+  const headers = { 'Content-Type': 'application/json' };
+  if (process.env.LLM7_API_KEY) headers.Authorization = `Bearer ${process.env.LLM7_API_KEY}`;
+  const body = { model: id, messages: messages.slice(-30), stream: true, max_tokens: 800 };
+  if (typeof temperature === 'number') body.temperature = temperature;
+  try {
+    const upstream = await fetch('https://api.llm7.io/v1/chat/completions', {
+      method: 'POST', headers, body: JSON.stringify(body)
+    });
+    if (!upstream.ok || !upstream.body) {
+      const detail = await upstream.text().catch(() => '');
+      return res.status(upstream.status || 502).send(detail || JSON.stringify({ error: `LLM7 returned HTTP ${upstream.status}.` }));
+    }
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-store');
+    const reader = upstream.body.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      res.write(Buffer.from(value));
+    }
+    return res.end();
+  } catch {
+    if (!res.headersSent) return res.status(502).json({ error: 'Could not reach LLM7.' });
+    return res.end();
+  }
+}
 function field(xml, tag) {
   const match = new RegExp('<' + tag + '(?:\\s[^>]*)?>([\\s\\S]*?)<\\/' + tag + '>', 'i').exec(xml);
   return match ? decodeXml(match[1]) : '';
 }
 export default async function handler(req, res) {
+  const provider = String(req.query?.provider || '');
+  if (provider === 'pollinations') return handlePollinations(req, res);
+  if (provider === 'llm7') return handleLLM7(req, res);
+  if (provider) return res.status(404).json({ error: 'Unknown provider route.' });
   if (req.method !== 'GET') return res.status(405).json({ error: 'Use GET.' });
   if (String(req.query?.read || '') === '1') return handleReadRequest(req, res);
   const q = String(req.query?.q || '').replace(/\s+/g, ' ').trim().slice(0, 300);

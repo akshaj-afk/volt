@@ -5834,7 +5834,6 @@ function providerName(model) {
   if (id.startsWith('vireonix:')) return 'Vireonix';
   if (id.startsWith('groq:')) return 'Groq';
   if (id.startsWith('llm7:')) return 'LLM7';
-  if (id.startsWith('ovh:')) return 'OVHcloud ' + id.slice(4);
   if (id.startsWith('local:')) return 'Local model';
   if (id === CATION_ID) return 'Cation';
   if (id.startsWith('webllm:') || WEBLLM_MODELS[id]) return 'the in-browser model';
@@ -5848,7 +5847,6 @@ function providerKey(model) {
   if (id.startsWith('vireonix:')) return 'vireonix';
   if (id.startsWith('groq:')) return 'groq';
   if (id.startsWith('llm7:')) return 'llm7';
-  if (id.startsWith('ovh:')) return 'ovh';
   if (id.startsWith('local:')) return 'local';
   if (id === CATION_ID) return 'cation';
   if (id.startsWith('webllm:') || WEBLLM_MODELS[id]) return 'webllm';
@@ -5935,11 +5933,10 @@ function cationMessages(list) {
 
 /* Auto follows Quillo Pro's provider chain: Kilo auto first (fastest), then Qwen on OVHcloud
    (no key needed, served through api/ovh.js), then LLM7 (api/llm7.js), then OpenRouter via api/chat.js, which holds the key. */
-const OVH_GATEWAY_BASE = '/api/ovh?path=';
 /* The fixed front of the chain, in order. Every other model follows it, then the OpenRouter router. */
 const AUTO_HEAD = [
   { model: 'kilo:kilo-auto/free', url: KILO_GATEWAY_BASE + 'chat/completions', wire: 'kilo-auto/free', limit: 12000, size: 'large' },
-  { model: 'pollinations:openai-fast', url: '/api/pollinations', wire: 'openai-fast', limit: 12000 },
+  { model: 'pollinations:openai-fast', url: '/api/news?provider=pollinations', wire: 'openai-fast', limit: 12000 },
 ];
 /* Reads a model's size in billions of parameters from its name, e.g. "Qwen3-8B" gives 8. Unknown gives null. */
 function paramsFromName(m) {
@@ -6112,20 +6109,13 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
   } else if (useModel.startsWith('groq:')) {
     res = await viaProvider('/api/voice?action=llm', { model: useModel.slice(5), messages: textOnlyMessages(reqMessages) });
   } else if (useModel.startsWith('pollinations:')) {
-    res = await viaProvider('/api/pollinations', { model: useModel.slice('pollinations:'.length), messages: reqMessages });
+    res = await viaProvider('/api/news?provider=pollinations', { model: useModel.slice('pollinations:'.length), messages: reqMessages });
   } else if (useModel.startsWith('vireonix:')) {
     res = await viaProvider('https://vireonix.ai/v1/chat/completions', {
       model: useModel.slice('vireonix:'.length), stream: true, messages: reqMessages
     });
-  } else if (useModel.startsWith('ovh:')) {
-    res = await viaProvider(OVH_GATEWAY_BASE + 'chat/completions', {
-      model: useModel.slice('ovh:'.length), stream: true,
-      ...(prefs.thinking === true ? { reasoning: { effort: 'low' } } : {}),
-      ...(typeof prefs.temp === 'number' && prefs.temp !== 1 ? { temperature: prefs.temp } : {}),
-      messages: reqMessages
-    });
   } else if (useModel.startsWith('llm7:')) {
-    res = await viaProvider('/api/llm7', { model: useModel.slice(5), stream: true, messages: reqMessages });
+    res = await viaProvider('/api/news?provider=llm7', { model: useModel.slice(5), stream: true, messages: reqMessages });
   } else if (useModel === CATION_ID) {
     /* Kepler's own server route holds the Cation key and forwards the chat. */
     res = await viaProvider('/api/cation', { messages: cationMessages(payloadMessages) });
