@@ -3876,23 +3876,18 @@ const AUTO_MODEL = { group: 'General', id: 'openrouter/free', name: 'Auto' };
 /* Route Kilo requests through Kepler's same-origin function to avoid browser CORS failures. */
 const KILO_GATEWAY_BASE = '/api/kilo?path=';
 const KILO_AUTO_MODEL = {
-  group: 'Kilo Gateway',
+  group: 'Automatic',
   id: 'kilo:kilo-auto/free',
-  name: 'Auto'
+  name: 'Auto (free)'
 };
 const MODELS = [AUTO_MODEL];
 /* MANEX's Cation agent. Its API key lives on the server (api/cation.js), never in this page. */
 const CATION_ID = 'cation';
 const CATION_MODEL = { group: 'Agents', id: CATION_ID, name: 'Cation (MANEX)' };
-/* LLM7 (llm7.io): a free OpenAI-compatible model, served through api/llm7.js. */
-const LLM7_MODEL = { group: 'Free providers', id: 'llm7:default', name: 'LLM7' };
 const FIXED_PROVIDER_MODELS = [
   KILO_AUTO_MODEL,
-  { group: 'Keyless · Vireonix', id: 'vireonix:auto', name: 'Auto · public fair-use' },
-  { group: 'Pollinations', id: 'pollinations:openai', name: 'OpenAI (Pollinations)' },
-  { group: 'OVHcloud', id: 'ovh:Qwen3.5-9B', name: 'Qwen3.5-9B' },
-  { group: 'OVHcloud', id: 'ovh:Qwen3.6-27B', name: 'Qwen3.6-27B' },
-  { group: 'Groq', id: 'groq:llama-3.1-8b-instant', name: 'Llama 3.1 8B Instant' }
+  { group: 'Automatic', id: 'vireonix:auto', name: 'Free Auto' },
+  { group: 'General', id: 'pollinations:openai', name: 'Free text' }
 ];
 
 function groupForModel(m) {
@@ -3980,8 +3975,8 @@ function visibleModels() { return [...freeCatalog, ...kiloCatalog, ...localCatal
 const isCodingModel = m => /coder|coding|\bcode\b|programming|software|developer|qwen|codestral|devstral|starcoder|codellama|flint|laguna|ernie.*flash|nemotron.*(ultra|lightning)|north.*code/i.test(`${m.id || ''} ${m.name || ''} ${m.description || ''}`);
 function syncCodeModels() {
   MODELS.length = 0;
-  MODELS.push(AUTO_MODEL, CATION_MODEL, LLM7_MODEL, ...FIXED_PROVIDER_MODELS, ...visibleModels());
-  const known = MODELS.some(m => m.id === prefs.model) || (prefs.customId && prefs.model === prefs.customId);
+  MODELS.push(AUTO_MODEL, ...FIXED_PROVIDER_MODELS, ...visibleModels());
+  const known = MODELS.some(m => m.id === prefs.model);
   if (!known) { prefs.model = AUTO_MODEL.id; persist(); }
   buildModelSelect();
 }
@@ -4031,19 +4026,24 @@ async function loadProviderModels() {
       models: await fetchCatalogue(server.base + '/v1/models', 750)
     }))
   ]);
-  freeCatalog = sortModels(openRouter.filter(isChatModel).map(m => ({
-    group: 'OpenRouter · ' + groupForModel(m), id: m.id,
+  freeCatalog = sortModels(openRouter.filter(m =>
+    isChatModel(m) && /:free$/i.test(m.id) &&
+    (m.pricing == null || (Number(m.pricing.prompt) === 0 && Number(m.pricing.completion) === 0))
+  ).map(m => ({
+    group: groupForModel(m), id: m.id,
     name: (m.name || m.id).replace(/^[^:]*:\s*/, '')
   })));
-  kiloCatalog = sortModels(kilo.filter(isChatModel).map(m => ({
-    group: 'Kilo Gateway · ' + groupForModel(m), id: 'kilo:' + m.id,
+  kiloCatalog = sortModels(kilo.filter(m =>
+    isChatModel(m) && m.id !== 'kilo-auto/free' && (/:free$/i.test(m.id) || /\/free$/i.test(m.id))
+  ).map(m => ({
+    group: groupForModel(m), id: 'kilo:' + m.id,
     name: m.name || m.id
   })));
   localCatalog = [];
   for (const { server, models } of locals) {
     for (const m of models.filter(isChatModel)) {
       const id = 'local:' + encodeURIComponent(server.base) + ':' + m.id;
-      localCatalog.push({ group: server.name + ' · Local', id, name: m.name || m.id, localModel: m.id, localBase: server.base });
+      localCatalog.push({ group: 'Local', id, name: m.name || m.id, localModel: m.id, localBase: server.base });
     }
   }
   sortModels(localCatalog);
@@ -4228,25 +4228,14 @@ function buildModelSelect() {
   MODELS.forEach(m => { (groups[m.group] ||= []).push(m); });
   let html = '';
   for (const g in groups) {
-    html += `<optgroup label="${g}">` + groups[g].map(m => `<option value="${m.id}">${esc(m.name)} </option>`).join('') + '</optgroup>';
+    html += '<optgroup label="' + g + '">' + groups[g].map(m => '<option value="' + m.id + '">' + esc(m.name) + '</option>').join('') + '</optgroup>';
   }
-  if (!prefs.codeMode && prefs.customId) html += `<optgroup label="Custom"><option value="${prefs.customId}">${prefs.customId}</option></optgroup>`;
-  if (!prefs.codeMode) html += '<option value="__custom__">Custom model ID…</option>';
   els.model.innerHTML = html;
   els.model.value = selectedModel();
   if (els.model.value !== selectedModel()) els.model.value = MODELS[0].id;
 }
-els.model.addEventListener('change', async () => {
-  if (els.model.value === '__custom__') {
-    const id = await askText({
-      title: 'Custom model', label: 'OpenRouter model ID',
-      placeholder: 'vendor/model', value: prefs.customId || '', ok: 'Use model'
-    });
-    if (id) { prefs.customId = id; prefs.model = id; toast('Model set to ' + id); }
-    buildModelSelect();
-  } else {
-    prefs.model = els.model.value;
-  }
+els.model.addEventListener('change', () => {
+  prefs.model = els.model.value;
   persist();
 });
 
@@ -5861,11 +5850,6 @@ const OVH_GATEWAY_BASE = '/api/ovh?path=';
 const AUTO_HEAD = [
   { model: 'kilo:kilo-auto/free', url: KILO_GATEWAY_BASE + 'chat/completions', wire: 'kilo-auto/free', limit: 12000, size: 'large' },
   { model: 'pollinations:openai', url: '/api/pollinations', wire: 'openai', limit: 12000 },
-  { model: 'ovh:Qwen3.5-9B', url: OVH_GATEWAY_BASE + 'chat/completions', wire: 'Qwen3.5-9B', limit: 15000, size: 'small', params: 9 },
-  { model: 'ovh:Qwen3.6-27B', url: OVH_GATEWAY_BASE + 'chat/completions', wire: 'Qwen3.6-27B', limit: 15000, size: 'large' },
-  { model: 'llm7:default', url: '/api/llm7', wire: 'default', limit: 12000 },
-  { model: CATION_ID, url: '/api/cation', wire: CATION_ID, limit: 30000, cation: true },
-  { model: 'groq:llama-3.1-8b-instant', url: '/api/voice?action=llm', wire: 'llama-3.1-8b-instant', limit: 12000, text: true, size: 'small', params: 8 }
 ];
 /* Reads a model's size in billions of parameters from its name, e.g. "Qwen3-8B" gives 8. Unknown gives null. */
 function paramsFromName(m) {
