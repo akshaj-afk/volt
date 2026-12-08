@@ -3054,6 +3054,7 @@ html:not([data-mode="cli"]) .home-hero p { margin: 0 auto; max-width: 52ch; text
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"></script>
+  <script async src="https://js.puter.com/v2/"></script>
 </head>
 <body>
 <noscript><p style="padding:24px;font-family:sans-serif">Kepler needs JavaScript to run.</p></noscript>
@@ -3888,6 +3889,7 @@ const CATION_MODEL = { group: 'Agents', id: CATION_ID, name: 'Cation (MANEX)' };
 const LLM7_MODEL = { group: 'Free providers', id: 'llm7:default', name: 'LLM7' };
 const FIXED_PROVIDER_MODELS = [
   KILO_AUTO_MODEL,
+  { group: 'Keyless · Vireonix', id: 'vireonix:auto', name: 'Auto (no key)' },
   { group: 'Pollinations', id: 'pollinations:openai', name: 'OpenAI (Pollinations)' },
   { group: 'OVHcloud', id: 'ovh:Qwen3.5-9B', name: 'Qwen3.5-9B' },
   { group: 'OVHcloud', id: 'ovh:Qwen3.6-27B', name: 'Qwen3.6-27B' },
@@ -3975,7 +3977,8 @@ function webllmSSEResponse(id, messages, signal) {
 let freeCatalog = [];
 let kiloCatalog = [];
 let localCatalog = [];
-function visibleModels() { return [...freeCatalog, ...kiloCatalog, ...localCatalog]; }
+let puterCatalog = [];
+function visibleModels() { return [...freeCatalog, ...kiloCatalog, ...localCatalog, ...puterCatalog]; }
 const isCodingModel = m => /coder|coding|\bcode\b|programming|software|developer|qwen|codestral|devstral|starcoder|codellama|flint|laguna|ernie.*flash|nemotron.*(ultra|lightning)|north.*code/i.test(`${m.id || ''} ${m.name || ''} ${m.description || ''}`);
 function syncCodeModels() {
   MODELS.length = 0;
@@ -4051,6 +4054,48 @@ async function loadProviderModels() {
 }
 async function loadFreeModels() {
   await loadProviderModels();
+}
+async function connectPuterModels() {
+  const puter = window.puter;
+  if (!puter?.ai?.listModels) { toast('Puter is still loading. Try again in a moment.'); return; }
+  try {
+    if (puter.auth && !puter.auth.isSignedIn()) await puter.auth.signIn();
+    const models = await puter.ai.listModels();
+    puterCatalog = sortModels((Array.isArray(models) ? models : [])
+      .filter(m => m?.puterId && !isBlockedModel(m.id) && (!m.modalities?.output || m.modalities.output.includes('text')))
+      .map(m => ({
+        group: 'Puter · sign-in / account usage · ' + (m.provider || 'Models'),
+        id: 'puter:' + encodeURIComponent(m.puterId),
+        name: m.name || m.id || m.puterId
+      })));
+    if (!puterCatalog.length) throw new Error('Puter returned no chat models.');
+    syncCodeModels();
+    toast(`Loaded ${puterCatalog.length} Puter models. Usage is billed or metered through your Puter account.`);
+  } catch (err) {
+    toast('Could not load Puter models: ' + (err?.message || err));
+  }
+}
+function puterSSEResponse(model, messages, signal) {
+  const enc = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = value => controller.enqueue(enc.encode(`data: ${JSON.stringify(value)}\n\n`));
+      try {
+        const response = await window.puter.ai.chat(messages, { model, stream: true, signal, normalize: true });
+        for await (const part of response) {
+          if (signal.aborted) break;
+          if (part.type === 'error') throw new Error(part.message || 'Puter model failed.');
+          if (part.type === 'text' && part.text) send({ choices: [{ delta: { content: part.text } }] });
+        }
+        controller.enqueue(enc.encode('data: [DONE]\n\n'));
+      } catch (err) {
+        send({ error: { message: err?.message || String(err) } });
+        controller.enqueue(enc.encode('data: [DONE]\n\n'));
+      }
+      controller.close();
+    }
+  });
+  return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
 }
 const SUGGESTION_POOL = [
   'Explain how a neural network learns, in plain terms',
@@ -4229,6 +4274,7 @@ function buildModelSelect() {
   for (const g in groups) {
     html += `<optgroup label="${g}">` + groups[g].map(m => `<option value="${m.id}">${esc(m.name)} </option>`).join('') + '</optgroup>';
   }
+  html += '<optgroup label="Keyless provider"><option value="__connect_puter__">Connect Puter · browse models (account usage)</option></optgroup>';
   if (!prefs.codeMode && prefs.customId) html += `<optgroup label="Custom"><option value="${prefs.customId}">${prefs.customId}</option></optgroup>`;
   if (!prefs.codeMode) html += '<option value="__custom__">Custom model ID…</option>';
   els.model.innerHTML = html;
@@ -4236,6 +4282,11 @@ function buildModelSelect() {
   if (els.model.value !== selectedModel()) els.model.value = MODELS[0].id;
 }
 els.model.addEventListener('change', async () => {
+  if (els.model.value === '__connect_puter__') {
+    await connectPuterModels();
+    buildModelSelect();
+    return;
+  }
   if (els.model.value === '__custom__') {
     const id = await askText({
       title: 'Custom model', label: 'OpenRouter model ID',
@@ -5751,6 +5802,8 @@ function providerName(model) {
   if (id === AUTO_MODEL.id) return 'OpenRouter';
   if (id.startsWith('kilo:')) return 'Kilo';
   if (id.startsWith('pollinations:')) return 'Pollinations';
+  if (id.startsWith('vireonix:')) return 'Vireonix';
+  if (id.startsWith('puter:')) return 'Puter';
   if (id.startsWith('groq:')) return 'Groq';
   if (id.startsWith('llm7:')) return 'LLM7';
   if (id.startsWith('ovh:')) return 'OVHcloud ' + id.slice(4);
@@ -5764,6 +5817,8 @@ function providerKey(model) {
   const id = String(model || '');
   if (id.startsWith('kilo:')) return 'kilo';
   if (id.startsWith('pollinations:')) return 'pollinations';
+  if (id.startsWith('vireonix:')) return 'vireonix';
+  if (id.startsWith('puter:')) return 'puter';
   if (id.startsWith('groq:')) return 'groq';
   if (id.startsWith('llm7:')) return 'llm7';
   if (id.startsWith('ovh:')) return 'ovh';
@@ -6031,6 +6086,10 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
     res = await viaProvider('/api/voice?action=llm', { model: useModel.slice(5), messages: textOnlyMessages(reqMessages) });
   } else if (useModel.startsWith('pollinations:')) {
     res = await viaProvider('/api/pollinations', { model: useModel.slice('pollinations:'.length), messages: reqMessages });
+  } else if (useModel.startsWith('vireonix:')) {
+    res = await viaProvider('https://vireonix.ai/v1/chat/completions', {
+      model: useModel.slice('vireonix:'.length), stream: true, messages: reqMessages
+    });
   } else if (useModel.startsWith('ovh:')) {
     res = await viaProvider(OVH_GATEWAY_BASE + 'chat/completions', {
       model: useModel.slice('ovh:'.length), stream: true,
@@ -6054,6 +6113,12 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
       ...(typeof prefs.temp === 'number' && prefs.temp !== 1 ? { temperature: prefs.temp } : {}),
       messages: reqMessages
     });
+  } else if (useModel.startsWith('puter:')) {
+    const model = decodeURIComponent(useModel.slice('puter:'.length));
+    const hasImage = reqMessages.some(m => Array.isArray(m.content) && m.content.some(part => part?.type === 'image_url'));
+    res = hasImage
+      ? new Response(JSON.stringify({ error: { message: 'Puter models currently support text only in Kepler. Choose another provider for image questions.' } }), { status: 400, headers: { 'Content-Type': 'application/json' } })
+      : puterSSEResponse(model, reqMessages, ctrl.signal);
   } else if (useModel.startsWith('local:')) {
     const sep = useModel.indexOf(':', 6);
     const base = decodeURIComponent(useModel.slice(6, sep));
