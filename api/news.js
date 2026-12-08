@@ -13,7 +13,7 @@
 //
 // No API keys are required. JINA_API_KEY is still used for the page reader if you set it.
 
-export const config = { maxDuration: 30 };
+export const config = { maxDuration: 60 };
 
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const BOT_UA = 'Kepler/1.0 (web search assistant)';
@@ -194,6 +194,66 @@ async function handleReadRequest(req, res) {
 // Keyless search engines
 // ---------------------------------------------------------------------------
 
+// Google News RSS links point at news.google.com/rss/articles/<id>, not the article itself.
+// This turns them into the real publisher URL (old base64 ids directly, new ids via Google's decoder endpoint).
+const gnewsCache = new Map();
+
+async function resolveGoogleNewsUrl(url) {
+  let u;
+  try { u = new URL(url); } catch { return url; }
+  if (!/(^|\.)news\.google\.com$/i.test(u.hostname)) return url;
+  const m = /\/(?:rss\/)?(?:articles|read)\/([^/?#]+)/.exec(u.pathname);
+  if (!m) return url;
+  const id = m[1];
+  if (gnewsCache.has(id)) return gnewsCache.get(id);
+
+  // Old style: the URL is inside the base64 payload.
+  try {
+    const raw = Buffer.from(id.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('latin1');
+    if (!raw.includes('AU_yqL')) {
+      const hit = /https?:\/\/[\x21-\x7e]+/.exec(raw);
+      if (hit) { gnewsCache.set(id, hit[0]); return hit[0]; }
+    }
+  } catch { /* fall through */ }
+
+  // New style: fetch signature + timestamp, then ask Google's batchexecute endpoint for the URL.
+  let sig = '', ts = '';
+  for (const page of ['https://news.google.com/rss/articles/' + id, 'https://news.google.com/articles/' + id]) {
+    try {
+      const html = await fetchText(page, { ms: 3500 });
+      sig = (/data-n-a-sg="([^"]+)"/.exec(html) || [])[1] || '';
+      ts = (/data-n-a-ts="([^"]+)"/.exec(html) || [])[1] || '';
+      if (sig && ts) break;
+    } catch { /* try next */ }
+  }
+  if (!sig || !ts) return url;
+  const inner = JSON.stringify([
+    'garturlreq',
+    [['X', 'X', ['X', 'X'], null, null, 1, 1, 'US:en', null, 1, null, null, null, null, null, 0, 1], 'X', 'X', 1, [1, 1, 1], 1, 1, null, 0, 0, null, 0],
+    id, Number(ts), sig
+  ]);
+  const freq = JSON.stringify([[['Fbv4je', inner, null, 'generic']]]);
+  try {
+    const text = await fetchText('https://news.google.com/_/DotsSplashUi/data/batchexecute', {
+      ms: 3500,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', Referer: 'https://news.google.com/' },
+      body: 'f.req=' + encodeURIComponent(freq)
+    });
+    let real = '';
+    try {
+      const outer = JSON.parse(text.slice(text.indexOf('\n\n') + 2).trim().split('\n')[0]);
+      const row = outer.find(r => Array.isArray(r) && r[1] === 'Fbv4je');
+      real = JSON.parse(row[2])[1];
+    } catch {
+      const hit = /garturlres\\",\\"(https?:[^"\\]+)/.exec(text);
+      real = hit ? hit[1] : '';
+    }
+    if (/^https?:\/\//i.test(real)) { gnewsCache.set(id, real); return real; }
+  } catch { /* give up */ }
+  return url;
+}
+
 function unwrapDuckDuckGoUrl(href) {
   try {
     const u = new URL(decodeXml(href), 'https://duckduckgo.com');
@@ -220,6 +280,100 @@ async function searchDuckDuckGo(q) {
     if (title && /^https?:\/\//i.test(url)) {
       results.push({ title, url, snippet: decodeXml(snippet).slice(0, 400), source: hostOf(url) });
     }
+    if (results.length >= 10) break;
+  }
+  return results;
+}
+
+async function searchDuckDuckGoLite(q) {
+  const html = await fetchText('https://lite.duckduckgo.com/lite/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/html' },
+    body: new URLSearchParams({ q, kl: 'us-en' }).toString()
+  });
+  const links = [...html.matchAll(/<a[^>]+href="([^"]+)"[^>]*class=['"]result-link['"][^>]*>([\s\S]*?)<\/a>|<a[^>]+class=['"]result-link['"][^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)];
+  const snippets = [...html.matchAll(/class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/gi)].map(m => decodeXml(m[1]));
+  return links.map((m, i) => {
+    const url = unwrapDuckDuckGoUrl(m[1] || m[3] || '');
+    return { title: decodeXml(m[2] || m[4] || ''), url, snippet: (snippets[i] || '').slice(0, 400), source: hostOf(url) };
+  }).filter(r => r.title && /^https?:\/\//i.test(r.url)).slice(0, 10);
+}
+
+function unwrapBingUrl(href) {
+  try {
+    const u = new URL(decodeXml(href), 'https://www.bing.com');
+    if (/(^|\.)bing\.com$/i.test(u.hostname) && u.pathname.startsWith('/ck/')) {
+      const enc = (u.searchParams.get('u') || '').replace(/^a1/, '');
+      const real = Buffer.from(enc.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+      return /^https?:\/\//i.test(real) ? real : '';
+    }
+    return u.toString();
+  } catch { return ''; }
+}
+
+async function searchBingHtml(q) {
+  const html = await fetchText(
+    'https://www.bing.com/search?setlang=en-US&cc=US&count=10&q=' + encodeURIComponent(q),
+    { headers: { Accept: 'text/html,application/xhtml+xml', Cookie: 'SRCHHPGUSR=ADLT=MODERATE' } }
+  );
+  const results = [];
+  for (const block of html.split(/<li[^>]+class="b_algo/i).slice(1)) {
+    const link = /<h2[^>]*>[\s\S]*?<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
+    if (!link) continue;
+    const url = unwrapBingUrl(link[1]);
+    const snippet = (/<p[^>]*>([\s\S]*?)<\/p>/i.exec(block) || [])[1] || '';
+    const title = decodeXml(link[2]);
+    if (title && /^https?:\/\//i.test(url)) results.push({ title, url, snippet: decodeXml(snippet).slice(0, 400), source: hostOf(url) });
+    if (results.length >= 10) break;
+  }
+  return results;
+}
+
+function unwrapYahooUrl(href) {
+  const h = decodeXml(href);
+  const ru = /\/RU=([^/]+)\//.exec(h);
+  if (ru) { try { return decodeURIComponent(ru[1]); } catch { return ''; } }
+  try {
+    const u = new URL(h);
+    return /(^|\.)yahoo\.com$/i.test(u.hostname) ? '' : u.toString();
+  } catch { return ''; }
+}
+
+async function searchYahoo(q) {
+  const html = await fetchText(
+    'https://search.yahoo.com/search?ei=UTF-8&fr=sfp&p=' + encodeURIComponent(q),
+    { headers: { Accept: 'text/html,application/xhtml+xml' } }
+  );
+  const results = [];
+  for (const block of html.split(/<div[^>]+class="[^"]*\balgo\b/i).slice(1)) {
+    const link = /<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block.slice(0, 4000));
+    if (!link) continue;
+    const url = unwrapYahooUrl(link[1]);
+    const h3 = /<h3[^>]*>([\s\S]*?)<\/h3>/i.exec(block);
+    const titleHtml = h3 ? h3[1] : link[2];
+    // Yahoo puts the breadcrumb domain in a span before the title; drop it.
+    const title = decodeXml(titleHtml.replace(/<span[^>]*class="[^"]*(?:fc-|d-b|p-abs)[^"]*"[^>]*>[\s\S]*?<\/span>/gi, ' '));
+    const snippet = (/class="[^"]*compText[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(block) || [])[1] || '';
+    if (title && /^https?:\/\//i.test(url)) results.push({ title, url, snippet: decodeXml(snippet).slice(0, 400), source: hostOf(url) });
+    if (results.length >= 10) break;
+  }
+  return results;
+}
+
+async function searchMojeek(q) {
+  const html = await fetchText('https://www.mojeek.com/search?q=' + encodeURIComponent(q), {
+    headers: { Accept: 'text/html,application/xhtml+xml' }
+  });
+  const results = [];
+  const list = (/<ul[^>]+class="[^"]*results-standard[^"]*"[^>]*>([\s\S]*?)<\/ul>/i.exec(html) || [])[1] || html;
+  for (const block of list.split(/<li\b/i).slice(1)) {
+    const link = /<h2[^>]*>[\s\S]*?<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block) ||
+      /<a[^>]+class="[^"]*title[^"]*"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
+    if (!link) continue;
+    const url = decodeXml(link[1]);
+    const snippet = (/<p[^>]+class="[^"]*\bs\b[^"]*"[^>]*>([\s\S]*?)<\/p>/i.exec(block) || [])[1] || '';
+    const title = decodeXml(link[2]);
+    if (title && /^https?:\/\//i.test(url)) results.push({ title, url, snippet: decodeXml(snippet).slice(0, 400), source: hostOf(url) });
     if (results.length >= 10) break;
   }
   return results;
@@ -317,7 +471,7 @@ async function searchGoogleNews(q, limit = 5) {
 // Combined web search + page reading
 // ---------------------------------------------------------------------------
 
-const RECENCY_RE = /\b(latest|news|today|tonight|yesterday|tomorrow|this (?:week|month|year)|current(?:ly)?|recent(?:ly)?|right now|now|live|score|scores|price|prices|stock|weather|forecast|election|released?|launch(?:ed)?|update|20[2-3]\d)\b/i;
+const RECENCY_RE = /\b(latest|news|today|tonight|yesterday|tomorrow|this (?:week|month|year)|current(?:ly)?|recent(?:ly)?|right now|now|live|score|scores|price|prices|stock|weather|forecast|election|released?|launch(?:ed)?|update|standings?|leaderboard|ranking|rankings|results?|schedule|fixtures?|winner|won|season|championship|match|race|grand prix|20[2-3]\d)\b/i;
 
 const STOP_WORDS = new Set(('the a an and or of to in on for with by at from is are was were be been being what who whom whose ' +
   'when where which why how does do did can could should would will about into than then that this these those it its ' +
@@ -364,33 +518,59 @@ function isReadable(url) {
   } catch { return false; }
 }
 
-async function webSearch(query, { read = true, maxResults = 6, maxRead = 3 } = {}) {
-  const recent = RECENCY_RE.test(query);
-  const pick = s => (s.status === 'fulfilled' && Array.isArray(s.value) ? s.value : []);
-  const [instant, wiki, ddg, bing, news] = (await Promise.allSettled([
-    searchInstantAnswer(query),
-    searchWikipedia(query),
-    searchDuckDuckGo(query),
-    searchBing(query),
-    recent ? searchGoogleNews(query, 4) : Promise.resolve([])
-  ])).map(pick);
+function withDeadline(promise, ms) {
+  return Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), Math.max(0, ms)))]);
+}
 
-  const primary = ddg.length ? ddg : bing;
-  const secondary = ddg.length ? bing : [];
+const WEB_ENGINES = {
+  duckduckgo: searchDuckDuckGo,
+  duckduckgoLite: searchDuckDuckGoLite,
+  bing: searchBingHtml,
+  bingRss: searchBing,
+  yahoo: searchYahoo,
+  mojeek: searchMojeek
+};
+
+async function webSearch(query, { read = true, maxResults = 7, maxRead = 4, readBudgetMs = 7000 } = {}) {
+  const recent = RECENCY_RE.test(query);
+  const debug = { engines: {}, read: [] };
+  const run = async (name, fn) => {
+    const t0 = Date.now();
+    try {
+      const out = await withDeadline(fn(query), 5000);
+      debug.engines[name] = { count: out.length, ms: Date.now() - t0 };
+      return out;
+    } catch (err) {
+      debug.engines[name] = { error: String(err?.message || err).slice(0, 80), ms: Date.now() - t0 };
+      return [];
+    }
+  };
+
+  const engineNames = Object.keys(WEB_ENGINES);
+  const [instant, wiki, news, ...engineResults] = await Promise.all([
+    run('instant', searchInstantAnswer),
+    run('wikipedia', searchWikipedia),
+    run('googleNews', q => searchGoogleNews(q, recent ? 5 : 3)),
+    ...engineNames.map(n => run(n, WEB_ENGINES[n]))
+  ]);
+
+  // Interleave the general engines so one blocked engine doesn't matter.
+  const web = [];
+  for (let i = 0; i < 10; i++) for (const list of engineResults) if (list[i]) web.push(list[i]);
   const newsItems = news.map(n => ({ ...n, snippet: n.text }));
   const ordered = recent
-    ? [...newsItems.slice(0, 2), ...primary.slice(0, 3), ...instant, ...secondary.slice(0, 2),
-       ...wiki.slice(0, 1), ...newsItems.slice(2), ...primary.slice(3)]
-    : [...instant, ...wiki.slice(0, 1), ...primary.slice(0, 4), ...secondary.slice(0, 2),
-       ...primary.slice(4), ...wiki.slice(1)];
+    ? [...newsItems.slice(0, 2), ...web.slice(0, 4), ...instant, ...wiki.slice(0, 1), ...newsItems.slice(2), ...web.slice(4)]
+    : [...instant, ...wiki.slice(0, 1), ...web.slice(0, 5), ...newsItems.slice(0, 1), ...web.slice(5), ...wiki.slice(1), ...newsItems.slice(1)];
 
   const seen = new Set();
   const results = [];
   for (const r of ordered) {
     if (!r || !r.title || !/^https?:\/\//i.test(r.url || '')) continue;
     const key = urlKey(r.url);
-    if (seen.has(key)) continue;
+    const titleKey = String(r.title).toLowerCase().replace(/\W+/g, ' ').trim().slice(0, 60);
+    if (seen.has(key) || seen.has(titleKey)) continue;
     seen.add(key);
+    seen.add(titleKey);
     results.push({
       title: String(r.title).slice(0, 200),
       url: r.url,
@@ -403,19 +583,36 @@ async function webSearch(query, { read = true, maxResults = 6, maxRead = 3 } = {
   }
 
   if (read) {
-    const targets = results.filter(r => !r.content && isReadable(r.url)).slice(0, maxRead);
-    await Promise.all(targets.map(async r => {
+    const started = Date.now();
+    const candidates = results.filter(r => !r.content).slice(0, maxRead + 2);
+    let okCount = 0;
+    await withDeadline(Promise.all(candidates.map(async r => {
+      const entry = { url: r.url };
+      debug.read.push(entry);
       try {
+        if (/(^|\.)news\.google\.com$/i.test(hostOf(r.url))) {
+          const real = await resolveGoogleNewsUrl(r.url);
+          if (real !== r.url) { r.url = real; r.source = r.source || hostOf(real); entry.resolved = real; }
+        }
+        if (!isReadable(r.url)) { entry.status = 'skipped'; return; }
+        if (okCount >= maxRead) { entry.status = 'not needed'; return; }
         const page = await readPage(r.url);
+        if (okCount >= maxRead) { entry.status = 'not needed'; return; }
         r.content = page.content;
-      } catch { /* keep the snippet */ }
-    }));
+        okCount++;
+        entry.status = 'ok';
+        entry.chars = page.content.length;
+      } catch (err) {
+        entry.status = 'failed: ' + String(err?.errors?.map(e => e.message).join(' | ') || err?.message || err).slice(0, 120);
+      }
+    })), readBudgetMs).catch(() => { debug.readTimedOut = true; });
+    debug.readMs = Date.now() - started;
   }
 
   for (const r of results) {
     r.content = r.content ? bestPassages(r.content, query, 2500) : r.snippet;
   }
-  return { query, results };
+  return { query, results, debug };
 }
 
 async function handleWebSearchRequest(req, res) {
@@ -425,6 +622,8 @@ async function handleWebSearchRequest(req, res) {
   const read = String(req.query?.read ?? '1') !== '0';
   try {
     const out = await webSearch(q, { read });
+    // Add &debug=1 to see which engines answered and which pages were read.
+    if (String(req.query?.debug || '') !== '1') delete out.debug;
     res.setHeader('Cache-Control', 'public, s-maxage=120, stale-while-revalidate=300');
     return res.status(200).json(out);
   } catch {
@@ -546,6 +745,7 @@ async function augmentWithWeb(messages, payload) {
   return {
     messages: out,
     query,
+    debug: web.debug,
     sources: web.results.map(r => ({ title: r.title, url: r.url, source: r.source }))
   };
 }
@@ -561,7 +761,15 @@ function setWebHeaders(res, web) {
   res.setHeader('X-Web-Search', '1');
   res.setHeader('X-Web-Query', encodeURIComponent(web.query.slice(0, 200)));
   res.setHeader('X-Web-Sources', encodeURIComponent(JSON.stringify(compact)));
-  res.setHeader('Access-Control-Expose-Headers', 'X-Web-Search, X-Web-Query, X-Web-Sources');
+  if (web.debug) {
+    const summary = {
+      engines: web.debug.engines,
+      read: web.debug.read.map(r => ({ host: hostOf(r.resolved || r.url), status: r.status || 'timeout' })),
+      readMs: web.debug.readMs
+    };
+    res.setHeader('X-Web-Debug', encodeURIComponent(JSON.stringify(summary)).slice(0, 3500));
+  }
+  res.setHeader('Access-Control-Expose-Headers', 'X-Web-Search, X-Web-Query, X-Web-Sources, X-Web-Debug');
 }
 
 // ---------------------------------------------------------------------------
