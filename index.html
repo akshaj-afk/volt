@@ -5708,7 +5708,7 @@ async function googleNewsContext(question, signal) {
 }
 async function readWebsite(url, signal) {
   try {
-    const r = await fetch('/api/read?url=' + encodeURIComponent(url), { signal });
+    const r = await fetch('/api/news?read=1&url=' + encodeURIComponent(url), { signal });
     if (!r.ok) return null;
     const data = await r.json();
     return typeof data.content === 'string' && data.content.trim() ? data : null;
