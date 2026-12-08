@@ -3286,6 +3286,16 @@ html:not([data-mode="cli"]) .home-hero p { margin: 0 auto; max-width: 52ch; text
     </section>
 
     <section>
+      <div class="set-label">Anthropic models</div>
+      <div class="kv"><span>Account</span><b id="puterAccountStatus">Checking...</b></div>
+      <p class="set-note" id="puterAccountNote">Connect your account to use Anthropic Claude models in Kepler. You may be asked to verify your phone number in the sign-in window.</p>
+      <div class="btn-row">
+        <button id="puterSignIn" type="button">Connect account</button>
+        <button id="puterSignOut" type="button" hidden>Disconnect</button>
+      </div>
+    </section>
+
+    <section>
       <div class="set-label">Responses</div>
       <div class="set-row"><span>Creativity<span class="sub">Low is focused, high is exploratory</span></span>
         <span style="display:inline-flex;align-items:center;gap:10px"><input type="range" id="setTemp" min="0" max="1.5" step="0.1" /><b class="set-num" id="tempVal">1.0</b></span>
@@ -3973,7 +3983,7 @@ function webllmSSEResponse(id, messages, signal) {
   return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
 }
 
-/* ---------- Puter.js: Claude and other models through the signed-in Puter account ---------- */
+/* ---------- Anthropic Claude models via the user's connected account ---------- */
 let puterLoader = null;
 function ensurePuter() {
   if (window.puter?.ai?.chat) return Promise.resolve(window.puter);
@@ -3982,17 +3992,17 @@ function ensurePuter() {
     const script = [...document.scripts].find(s => /js\.puter\.com/.test(s.src));
     const finish = () => {
       if (window.puter?.ai?.chat) resolve(window.puter);
-      else reject(new Error('Puter.js did not finish loading.'));
+      else reject(new Error('Anthropic model connection did not finish loading.'));
     };
     if (!script) {
       const el = document.createElement('script');
       el.src = 'https://js.puter.com/v2/';
       el.onload = finish;
-      el.onerror = () => reject(new Error('Puter.js could not be loaded.'));
+      el.onerror = () => reject(new Error('Anthropic model connection could not be loaded.'));
       document.head.appendChild(el);
     } else {
       script.addEventListener('load', finish);
-      script.addEventListener('error', () => reject(new Error('Puter.js could not be loaded.')));
+      script.addEventListener('error', () => reject(new Error('Anthropic model connection could not be loaded.')));
     }
     setTimeout(finish, 12000);
   });
@@ -4006,7 +4016,99 @@ function puterText(value) {
   if (value.message) return puterText(value.message.content ?? value.message);
   return typeof value.content === 'string' ? value.content : '';
 }
-/* Puter streams text parts; turn them into the event format the chat already reads. */
+function puterErr(err) {
+  if (!err) return 'Anthropic model request failed.';
+  const code = err.error?.code || err.code || err.error?.type;
+  const msg = err.error?.message || err.message || (typeof err === 'string' ? err : '');
+  // Kepler does not require card verification. Phone verification may be requested by the sign-in window.
+  if (code === 'phone_verification_required') return 'Phone number verification is required before this Anthropic model can be used. Click "Connect account" in Settings and complete the verification in the sign-in window.';
+  if (code === 'card_verification_required') return 'This Anthropic model is not available for this account right now. Please choose another model.';
+  if (code === 'auth_window_closed') return 'The sign-in window was closed before sign-in finished.';
+  if (code === 'popup_blocked') return 'The browser blocked the sign-in window. Allow popups for Kepler and try again.';
+  if (code === 'not_available_in_app') return 'Account sign-in is not available in this embedded context. Open Kepler in a regular browser tab.';
+  if (code === 'unsupported_origin') return 'Account sign-in needs Kepler to run from a normal web origin (http/https), not a local file or sandboxed frame.';
+  if (code === 'unauthorized' || code === 'forbidden') return 'Account sign-in is required. Click "Connect account" in Settings to use Anthropic models.';
+  return msg ? String(msg) : String(err);
+}
+let puterAccount = { checked: false, signedIn: false, user: null };
+async function refreshPuterAccount({ quiet = false } = {}) {
+  try {
+    const puter = await ensurePuter();
+    if (typeof puter.auth?.isSignedIn === 'function') {
+      puterAccount.signedIn = !!puter.auth.isSignedIn();
+      puterAccount.checked = true;
+      if (puterAccount.signedIn && typeof puter.auth?.getUser === 'function') {
+        puterAccount.user = await puter.auth.getUser().catch(() => puterAccount.user);
+      } else if (!puterAccount.signedIn) {
+        puterAccount.user = null;
+      }
+    } else {
+      puterAccount = { checked: false, signedIn: false, user: null };
+    }
+  } catch (err) {
+    puterAccount = { checked: false, signedIn: false, user: null };
+    if (!quiet) console.warn('Anthropic account status check failed:', err);
+  }
+  renderPuterAccount();
+  return puterAccount;
+}
+function renderPuterAccount() {
+  const status = $('puterAccountStatus');
+  const note = $('puterAccountNote');
+  const signInBtn = $('puterSignIn');
+  const signOutBtn = $('puterSignOut');
+  if (!status) return;
+  if (!window.puter?.auth) {
+    status.textContent = 'Not connected';
+    if (note) note.textContent = 'Connect your account to use Anthropic Claude models in Kepler. Phone verification may be requested in the sign-in window.';
+    if (signInBtn) { signInBtn.hidden = false; signInBtn.textContent = 'Connect account'; }
+    if (signOutBtn) signOutBtn.hidden = true;
+    return;
+  }
+  if (puterAccount.signedIn) {
+    const who = puterAccount.user?.username || puterAccount.user?.email || 'connected';
+    status.textContent = `Connected as ${who}`;
+    if (note) note.textContent = 'Anthropic Claude models will use this connected account. If phone verification is requested, complete it in the sign-in window and retry.';
+    if (signInBtn) { signInBtn.hidden = false; signInBtn.textContent = 'Switch account'; }
+    if (signOutBtn) signOutBtn.hidden = false;
+  } else {
+    status.textContent = puterAccount.checked ? 'Not connected' : 'Not checked';
+    if (note) note.textContent = 'Connect your account to use Anthropic Claude models in Kepler. Phone verification may be requested in the sign-in window.';
+    if (signInBtn) { signInBtn.hidden = false; signInBtn.textContent = 'Connect account'; }
+    if (signOutBtn) signOutBtn.hidden = true;
+  }
+}
+async function connectPuterAccount() {
+  const btn = $('puterSignIn');
+  if (btn) btn.disabled = true;
+  try {
+    const puter = await ensurePuter();
+    await puter.auth.signIn({ attempt_temp_user_creation: false });
+    await refreshPuterAccount();
+    toast(puterAccount.signedIn ? 'Account connected for Anthropic models.' : 'Sign-in finished. If a model still asks for verification, try it again and complete the prompt.');
+  } catch (err) {
+    toast(puterErr(err));
+    await refreshPuterAccount({ quiet: true });
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+async function disconnectPuterAccount() {
+  const btn = $('puterSignOut');
+  if (btn) btn.disabled = true;
+  try {
+    const puter = await ensurePuter();
+    if (typeof puter.auth?.signOut === 'function') await puter.auth.signOut();
+    puterAccount = { checked: true, signedIn: false, user: null };
+    renderPuterAccount();
+    toast('Anthropic model account disconnected from this browser.');
+  } catch (err) {
+    toast('Could not disconnect account: ' + puterErr(err));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+/* Streams Anthropic account model text parts into the event format the chat already reads. */
 function puterSSEResponse(id, messages, signal) {
   const enc = new TextEncoder();
   const model = id.slice('puter:'.length);
@@ -4019,6 +4121,9 @@ function puterSSEResponse(id, messages, signal) {
       const send = text => { if (text) controller.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`)); };
       try {
         const puter = await ensurePuter();
+        if (puter.auth && typeof puter.auth.isSignedIn === 'function' && !puter.auth.isSignedIn()) {
+          throw { code: 'unauthorized', message: 'Connect your account in Settings before using an Anthropic model.' };
+        }
         const reply = await puter.ai.chat(plain, { model, stream: true, normalize: true, signal });
         if (reply && typeof reply[Symbol.asyncIterator] === 'function') {
           for await (const part of reply) {
@@ -4031,7 +4136,7 @@ function puterSSEResponse(id, messages, signal) {
         }
         controller.enqueue(enc.encode('data: [DONE]\n\n'));
       } catch (err) {
-        controller.enqueue(enc.encode(`data: ${JSON.stringify({ error: { message: 'Puter: ' + (err?.message || err) } })}\n\n`));
+        controller.enqueue(enc.encode(`data: ${JSON.stringify({ error: { message: 'Puter: ' + puterErr(err) } })}\n\n`));
       }
       controller.close();
     }
@@ -4048,18 +4153,18 @@ let llm7Catalog = [];
 let puterCatalog = [];
 let localCatalog = [];
 
-/* Claude models served by Puter.js through the signed-in Puter account. */
+/* Anthropic Claude models (served via the user's connected account). */
 const PUTER_MODELS = [
-  { group: 'General', id: 'puter:claude-sonnet-5-5', name: 'Claude Sonnet 5.5 (Puter)' },
-  { group: 'General', id: 'puter:claude-opus-5-5', name: 'Claude Opus 5.5 (Puter)' },
-  { group: 'General', id: 'puter:claude-sonnet-5', name: 'Claude Sonnet 5 (Puter)' },
-  { group: 'General', id: 'puter:claude-opus-5', name: 'Claude Opus 5 (Puter)' },
-  { group: 'General', id: 'puter:claude-haiku-5-5', name: 'Claude Haiku 5.5 (Puter)' },
-  { group: 'General', id: 'puter:claude-opus-4-8', name: 'Claude Opus 4.8 (Puter)' },
-  { group: 'General', id: 'puter:claude-sonnet-4-6', name: 'Claude Sonnet 4.6 (Puter)' },
-  { group: 'General', id: 'puter:claude-sonnet-4-5', name: 'Claude Sonnet 4.5 (Puter)' },
-  { group: 'General', id: 'puter:claude-opus-4-5', name: 'Claude Opus 4.5 (Puter)' },
-  { group: 'General', id: 'puter:claude-haiku-4-5', name: 'Claude Haiku 4.5 (Puter)' }
+  { group: 'General', id: 'puter:claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+  { group: 'General', id: 'puter:claude-opus-5-5', name: 'Claude Opus 5.5' },
+  { group: 'General', id: 'puter:claude-sonnet-5', name: 'Claude Sonnet 5' },
+  { group: 'General', id: 'puter:claude-opus-5', name: 'Claude Opus 5' },
+  { group: 'General', id: 'puter:claude-haiku-5-5', name: 'Claude Haiku 5.5' },
+  { group: 'General', id: 'puter:claude-opus-4-8', name: 'Claude Opus 4.8' },
+  { group: 'General', id: 'puter:claude-sonnet-4-6', name: 'Claude Sonnet 4.6' },
+  { group: 'General', id: 'puter:claude-sonnet-4-5', name: 'Claude Sonnet 4.5' },
+  { group: 'General', id: 'puter:claude-opus-4-5', name: 'Claude Opus 4.5' },
+  { group: 'General', id: 'puter:claude-haiku-4-5', name: 'Claude Haiku 4.5' }
 ];
 
 /* Curated free chat models. Each list is used only when that provider's live catalogue
@@ -4124,7 +4229,7 @@ function modelKey(m) {
 function dedupeModels(list) {
   const seen = new Set();
   const nameKey = m => String(m?.name || '').toLowerCase()
-    .replace(/\((?:puter|free|kilo|pollinations|llm7)\)/g, '')
+    .replace(/\((?:puter|free|kilo|pollinations|llm7|anthropic)\)/g, '')
     .replace(/[^a-z0-9]+/g, '');
   return list.filter(m => {
     const idKey = modelKey(m);
@@ -4415,6 +4520,7 @@ function deleteChat(id) {
 
 /* ============================ MODELS ============================ */
 function selectedModel() { return prefs.model || MODELS[0].id; }
+function autoModel(id) { return id === AUTO_MODEL.id || id === KILO_AUTO_MODEL.id || id === 'kilo-auto/free'; }
 function buildModelSelect() {
   els.model.innerHTML = MODELS.map(m => '<option value="' + m.id + '">' + esc(m.name) + '</option>').join('');
   els.model.value = selectedModel();
@@ -5547,7 +5653,7 @@ function buildMsg(m, i) {
   }
   const done = !busy || i !== current().messages.length - 1;
   const meta = [];
-  if (m.model) meta.push(esc(m.servedModel && m.servedModel !== m.model.replace(/^kilo:/, '')
+  if (m.model && !autoModel(m.model)) meta.push(esc(m.servedModel && m.servedModel !== m.model.replace(/^kilo:/, '')
     ? `${shortModel(m.model)} -> ${shortModel(m.servedModel)}`
     : shortModel(m.model)));
   if (m.ms) meta.push(`${fmtLen(m.content?.length || 0)} · ${(m.ms / 1000).toFixed(1)}s`);
@@ -5994,7 +6100,7 @@ function providerName(model) {
   if (id.startsWith('vireonix:')) return 'Vireonix';
   if (id.startsWith('groq:')) return 'Groq';
   if (id.startsWith('llm7:')) return 'LLM7';
-  if (id.startsWith('puter:')) return 'Puter';
+  if (id.startsWith('puter:')) return 'Anthropic';
   if (id.startsWith('local:')) return 'Local model';
   if (id === CATION_ID) return 'Cation';
   if (id.startsWith('webllm:') || WEBLLM_MODELS[id]) return 'the in-browser model';
@@ -6060,12 +6166,10 @@ function friendlyFailure(message, status) {
   e.friendly = true;
   return e;
 }
-/* Auto tried several providers and none answered: say which ones, and why. */
+/* Auto tried several providers and none answered. Keep provider/model names hidden in Auto mode. */
 function chainFailureError(failures) {
-  const list = failures.length ? failures : [{ name: 'Auto', reason: 'unavailable' }];
-  const lines = list.map(f => `- **${f.name}:** ${f.reason}`).join('\n');
   const withStatus = [...failures].reverse().find(f => f.status);
-  return friendlyFailure(`Auto could not get an answer. Every provider it tried failed:\n\n${lines}\n\nWait a minute and try again, or choose a specific model from the list.`, withStatus ? withStatus.status : undefined);
+  return friendlyFailure(`Couldn't get an answer right now. Please wait a moment and try again, or choose a specific model from the list.`, withStatus ? withStatus.status : undefined);
 }
 function friendlyError(err, model) {
   console.warn('Kepler request failed:', err?.message || err, 'model:', model || '(none)');
@@ -6207,8 +6311,9 @@ async function autoChainFetch(reqMessages, parent, excludeKey = null, priorFailu
   return { ...last, failures };
 }
 /* Uses the response Auto settled on, or reports every provider that failed. */
-function takeChainResult(pick, tgt) {
-  tgt.model = pick.model;
+function takeChainResult(pick, tgt, requestedModel) {
+  // Don't expose which underlying model Auto selected.
+  tgt.model = autoModel(requestedModel) ? requestedModel : pick.model;
   if (!pick.res.ok) throw chainFailureError(pick.failures || []);
   return pick.res;
 }
@@ -6251,8 +6356,8 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
   const failover = async failure => {
     const name = providerName(useModel);
     const picked = await autoChainFetch(reqMessages, ctrl, providerKey(useModel), [{ name, reason: failure.reason, status: failure.status }]);
-    const out = takeChainResult(picked, tgt);
-    toast(`${name} did not answer. Switched to ${providerName(picked.model)}.`);
+    const out = takeChainResult(picked, tgt, useModel);
+    toast('That model did not answer. Switched to another model.');
     return out;
   };
   const viaProvider = async (url, body) => {
@@ -6271,7 +6376,7 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
   };
 
   if (useModel === AUTO_MODEL.id) {
-    res = takeChainResult(await autoChainFetch(reqMessages, ctrl), tgt);
+    res = takeChainResult(await autoChainFetch(reqMessages, ctrl), tgt, useModel);
   } else if (useModel.startsWith('groq:')) {
     res = await viaProvider('/api/voice?action=llm', { model: useModel.slice(5), messages: textOnlyMessages(reqMessages) });
   } else if (useModel.startsWith('pollinations:')) {
@@ -6443,7 +6548,7 @@ async function runAssistant(assistantMsg, retried = false) {
       if (!retried && !err.friendly && !(failed?.startsWith('kilo:') && err.status === 429) && (prefs.codeMode || (currentChatHasProjectFolder() && (!prefs.model || prefs.model === AUTO_MODEL.id))) && !err.permanent && isTransientError(err) &&
           failed && !failed.startsWith('webllm:') && failed !== CATION_ID) {
         retryWith = nextCodingModel(failed);
-        if (retryWith) toast(`${shortModel(failed)} is busy. Trying ${shortModel(retryWith)}.`);
+        if (retryWith) toast('That model is busy. Trying another model.');
       }
     }
   } finally {
@@ -7125,7 +7230,9 @@ function shortModel(id) {
   if (id === AUTO_MODEL.id) return 'Auto';
   if (id === KILO_AUTO_MODEL.id || id === 'kilo-auto/free') return 'Auto';
   if (id === CATION_ID) return 'Cation';
-  return id.replace(/^kilo:/, '').replace(/:free$/, '').split('/').pop();
+  const entry = MODELS.find(m => m.id === id);
+  if (entry?.name) return entry.name;
+  return id.replace(/^(kilo|pollinations|llm7|puter|local|openrouter|groq|vireonix):/, '').replace(/:free$/, '').split('/').pop();
 }
 
 /* Math: $...$, $$...$$, \(...\) and \[...\] are swapped for placeholders, then rendered by KaTeX */
@@ -8746,6 +8853,8 @@ $('authTabIn').addEventListener('click', () => setAuthMode('signin'));
 $('authTabUp').addEventListener('click', () => setAuthMode('signup'));
 $('authGithub').addEventListener('click', startGithubAuth);
 ['authName', 'authEmail', 'authCode'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); authNext(); } }));
+$('puterSignIn').addEventListener('click', connectPuterAccount);
+$('puterSignOut').addEventListener('click', disconnectPuterAccount);
 
 /* ============================ INIT ============================ */
 /* Very old browsers (Chrome on Windows 8 stops at version 109) can lack features Kepler needs. Say so plainly. */
@@ -8759,6 +8868,7 @@ setNavCollapsed(!!prefs.navCollapsed);
 syncCodeToggle();
 buildModelSelect();
 renderAccount();
+renderPuterAccount();
 loadFreeModels();
 renderStatePills();
 renderAll(false);
@@ -8770,6 +8880,7 @@ persist();
 loadProjectSnapshots();
 const justSignedIn = consumeAuthFragment();
 if (session() && !justSignedIn) pullFromServer().catch(e => toast('Could not load your saved chats: ' + e.message));
+ensurePuter().then(() => refreshPuterAccount({ quiet: true })).catch(() => renderPuterAccount());
 
 /* ============================ VOICE CONVERSATION ============================ */
 /* Hands-free voice mode. The mic stays on while Kepler speaks, so the user can cut in (barge-in).
