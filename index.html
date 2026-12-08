@@ -3841,7 +3841,16 @@ function buildSystemPrompt() {
   if (pj) p += `\n\nProject: ${pj.name}.` + (pj.instructions ? ` Project instructions (follow them in this chat): ${pj.instructions}` : '');
   if (skill && skill.prompt) p += `\n\nActive skill (${skill.name}): ${skill.prompt}`;
   const kb = KNOWLEDGE_BASE.trim();
-  if (kb) p += `\n\n=== KNOWLEDGE BASE (always applies to every conversation) ===\n${kb}\n=== END KNOWLEDGE BASE ===`;
+  const lastUserMessage = [...(activeChat?.messages || [])].reverse().find(m => m?.role === 'user');
+  const lastUserText = typeof lastUserMessage?.content === 'string'
+    ? lastUserMessage.content
+    : Array.isArray(lastUserMessage?.content)
+      ? lastUserMessage.content.filter(part => part?.type === 'text').map(part => part.text || '').join(' ')
+      : '';
+  const mentionsManexTopic = /(^|[^a-z0-9])(?:manex|surfer\s*(?:x|6|pro)|contextos|devden|quillo(?:\s+pro)?|taskora|codeforge|inkspire|sodium(?:\s+v26)?|calc(?:\s+2(?:\.0)?)?|cation(?:\s+api)?|kepler(?:\s+ai)?|electrium|lumina|hydron|pixella|gamma|woodz\s*m14|tabs\s*(?:16|19|20|395|23)|arcline|solaris)(?=$|[^a-z0-9])/i.test(lastUserText);
+  if (kb && mentionsManexTopic) {
+    p += `\n\n=== MANEX AND PRODUCT REFERENCE (included for this relevant question) ===\n${kb}\n=== END MANEX AND PRODUCT REFERENCE ===`;
+  }
   return p;
 }
 
