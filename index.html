@@ -4064,9 +4064,9 @@ async function connectPuterModels() {
     puterCatalog = sortModels((Array.isArray(models) ? models : [])
       .filter(m => m?.puterId && !isBlockedModel(m.id) && (!m.modalities?.output || m.modalities.output.includes('text')))
       .map(m => ({
-        group: 'Puter · sign-in / account usage · ' + (m.provider || 'Models'),
+        group: 'Puter · sign-in / account usage',
         id: 'puter:' + encodeURIComponent(m.puterId),
-        name: m.name || m.id || m.puterId
+        name: (m.name || m.id || m.puterId) + (m.provider ? ' · ' + m.provider : '')
       })));
     if (!puterCatalog.length) throw new Error('Puter returned no chat models.');
     syncCodeModels();
