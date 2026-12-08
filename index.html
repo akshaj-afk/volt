@@ -3877,6 +3877,13 @@ const CATION_ID = 'cation';
 const CATION_MODEL = { group: 'Agents', id: CATION_ID, name: 'Cation (MANEX)' };
 /* LLM7 (llm7.io): a free OpenAI-compatible model, served through api/llm7.js. */
 const LLM7_MODEL = { group: 'Free providers', id: 'llm7:default', name: 'LLM7' };
+const FIXED_PROVIDER_MODELS = [
+  KILO_AUTO_MODEL,
+  { group: 'Pollinations', id: 'pollinations:openai', name: 'OpenAI (Pollinations)' },
+  { group: 'OVHcloud', id: 'ovh:Qwen3.5-9B', name: 'Qwen3.5-9B' },
+  { group: 'OVHcloud', id: 'ovh:Qwen3.6-27B', name: 'Qwen3.6-27B' },
+  { group: 'Groq', id: 'groq:llama-3.1-8b-instant', name: 'Llama 3.1 8B Instant' }
+];
 
 function groupForModel(m) {
   const s = (m.id + ' ' + (m.name || '')).toLowerCase();
@@ -3963,7 +3970,7 @@ function visibleModels() { return [...freeCatalog, ...kiloCatalog, ...localCatal
 const isCodingModel = m => /coder|coding|\bcode\b|programming|software|developer|qwen|codestral|devstral|starcoder|codellama|flint|laguna|ernie.*flash|nemotron.*(ultra|lightning)|north.*code/i.test(`${m.id || ''} ${m.name || ''} ${m.description || ''}`);
 function syncCodeModels() {
   MODELS.length = 0;
-  MODELS.push(AUTO_MODEL, CATION_MODEL, LLM7_MODEL, ...visibleModels());
+  MODELS.push(AUTO_MODEL, CATION_MODEL, LLM7_MODEL, ...FIXED_PROVIDER_MODELS, ...visibleModels());
   const known = MODELS.some(m => m.id === prefs.model) || (prefs.customId && prefs.model === prefs.customId);
   if (!known) { prefs.model = AUTO_MODEL.id; persist(); }
   buildModelSelect();
@@ -6013,6 +6020,15 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
     res = takeChainResult(await autoChainFetch(reqMessages, ctrl), tgt);
   } else if (useModel.startsWith('groq:')) {
     res = await viaProvider('/api/voice?action=llm', { model: useModel.slice(5), messages: textOnlyMessages(reqMessages) });
+  } else if (useModel.startsWith('pollinations:')) {
+    res = await viaProvider('/api/pollinations', { model: useModel.slice('pollinations:'.length), messages: reqMessages });
+  } else if (useModel.startsWith('ovh:')) {
+    res = await viaProvider(OVH_GATEWAY_BASE + 'chat/completions', {
+      model: useModel.slice('ovh:'.length), stream: true,
+      ...(prefs.thinking === true ? { reasoning: { effort: 'low' } } : {}),
+      ...(typeof prefs.temp === 'number' && prefs.temp !== 1 ? { temperature: prefs.temp } : {}),
+      messages: reqMessages
+    });
   } else if (useModel.startsWith('llm7:')) {
     res = await viaProvider('/api/llm7', { model: useModel.slice(5), stream: true, messages: reqMessages });
   } else if (useModel === CATION_ID) {
