@@ -3,9 +3,9 @@
 //
 // Chat requests sent to the model providers (?provider=pollinations / ?provider=llm7) are now
 // automatically grounded with live web results whenever the latest user message looks like a
-// factual / general-knowledge question. The server searches the web (DuckDuckGo, Bing RSS,
-// Wikipedia, DuckDuckGo Instant Answers, Google News for recent topics), reads the top pages,
-// and injects the findings into the conversation so the model answers from them with citations.
+// factual / general-knowledge question. The server searches the web (Bing HTML + Bing RSS,
+// Wikipedia, Google News for recent topics), reads the top pages, and injects the findings
+// into the conversation so the model answers from them with citations.
 //
 // Optional request-body flag for the chat routes: { webSearch: true }  -> always search
 //                                                { webSearch: false } -> never search
@@ -25,7 +25,9 @@ function timeoutSignal(ms) {
 function decodeXml(value) {
   return String(value || '')
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-    .replace(/<[^>]*>/g, ' ')
+    // Attributes can contain ">" inside quotes (Wikipedia's data-mw wikitext blobs do),
+    // so match quoted attribute values instead of stopping at the first ">".
+    .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ')
     .replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (all, entity) => {
       const e = entity.toLowerCase();
       if (e === 'amp') return '&';
@@ -38,7 +40,7 @@ function decodeXml(value) {
       try { return Number.isFinite(code) ? String.fromCodePoint(code) : all; } catch { return all; }
     })
     // Entity-encoded HTML (common in RSS descriptions) becomes real tags after decoding; strip them too.
-    .replace(/<\/?[a-z][^>]*>/gi, ' ')
+    .replace(/<\/?[a-z](?:[^>"']|"[^"]*"|'[^']*')*>/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -108,8 +110,10 @@ function htmlToText(html) {
   const title = decodeXml((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(s) || [])[1] || '');
   s = s
     .replace(/<!--[\s\S]*?-->/g, ' ')
+    // Parsoid stores the article's raw wikitext in data-mw attributes; it is not page text.
+    .replace(/\sdata-mw=(?:"[^"]*"|'[^']*')/gi, '')
     .replace(/<(script|style|noscript|svg|iframe|template|nav|footer|header|aside|form|button|select)\b[\s\S]*?<\/\1>/gi, ' ');
-  const main = /<(article|main)\b[^>]*>([\s\S]*?)<\/\1>/i.exec(s);
+  const main = /<(article|main)\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/\1>/i.exec(s);
   if (main && main[2].length > 800) s = main[2];
   s = s.replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr|section)>/gi, '. ');
   const text = decodeXml(s).replace(/(\.\s*){2,}/g, '. ').trim();
@@ -317,15 +321,116 @@ async function searchBingHtml(q) {
     { headers: { Accept: 'text/html,application/xhtml+xml', Cookie: 'SRCHHPGUSR=ADLT=MODERATE' } }
   );
   const results = [];
-  for (const block of html.split(/<li[^>]+class="b_algo/i).slice(1)) {
+  const seen = new Set();
+  for (const block of html.split(/<li[^>]+class="[^"]*\bb_algo\b/i).slice(1)) {
     const link = /<h2[^>]*>[\s\S]*?<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(block);
     if (!link) continue;
     const url = unwrapBingUrl(link[1]);
-    const snippet = (/<p[^>]*>([\s\S]*?)<\/p>/i.exec(block) || [])[1] || '';
+    if (!url || seen.has(url)) continue;
+    const snippet = (/<p[^>]*>([\s\S]*?)<\/p>/i.exec(block) || /<div[^>]+class="[^"]*b_caption[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(block) || [])[1] || '';
     const title = decodeXml(link[2]);
-    if (title && /^https?:\/\//i.test(url)) results.push({ title, url, snippet: decodeXml(snippet).slice(0, 400), source: hostOf(url) });
+    if (title && /^https?:\/\//i.test(url)) {
+      seen.add(url);
+      results.push({ title, url, snippet: decodeXml(snippet).slice(0, 400), source: hostOf(url) });
+    }
     if (results.length >= 10) break;
   }
+  return results;
+}
+
+// Direct Bing/Yahoo/DDG requests from datacenter IPs are unreliable: Yahoo answers
+// 500, DuckDuckGo serves challenge pages, and Bing sometimes ignores the query and
+// returns unrelated results. Jina's reader fetches the same SERP from its own network,
+// so use it first and fall back to the direct Bing endpoints only if it is unavailable.
+function stripMarkdown(value) {
+  return decodeXml(String(value || '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`~]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim());
+}
+
+function cleanReferenceUrl(raw) {
+  let url = String(raw || '').trim().replace(/^<|>$/g, '').replace(/[),.;]+$/, '');
+  try {
+    const u = new URL(url);
+    if (/(^|\.)bing\.com$/i.test(u.hostname) && u.pathname.startsWith('/ck/')) url = unwrapBingUrl(url) || url;
+    if (/(^|\.)duckduckgo\.com$/i.test(u.hostname) && u.searchParams.get('uddg')) url = u.searchParams.get('uddg');
+  } catch { return ''; }
+  return /^https?:\/\//i.test(url) ? url : '';
+}
+
+// Jina renders a SERP as markdown: `1. ## [title][1] snippet ...` plus a `[1]: url`
+// reference list at the bottom.
+function parseMarkdownSerp(markdown) {
+  const refs = new Map();
+  for (const m of String(markdown).matchAll(/^\s*\[(\d+)\]:\s*(\S+)\s*$/gm)) refs.set(m[1], cleanReferenceUrl(m[2]));
+  const results = [];
+  const seen = new Set();
+  const pattern = /(?:^|\s)(\d{1,2})\.\s*##\s*\[([\s\S]*?)\]\[(\d+)\]([\s\S]*?)(?=\s+\d{1,2}\.\s*##\s*\[|\n\s*\[\d+\]:|$)/g;
+  for (const m of String(markdown).matchAll(pattern)) {
+    const url = refs.get(m[3]);
+    if (!url || seen.has(url)) continue;
+    const title = stripMarkdown(m[2]);
+    if (!title) continue;
+    seen.add(url);
+    results.push({
+      title: title.slice(0, 200),
+      url,
+      snippet: stripMarkdown(m[4]).replace(/^\W+/, '').slice(0, 400),
+      source: hostOf(url)
+    });
+    if (results.length >= 10) break;
+  }
+  return results;
+}
+
+async function searchBingViaJina(q) {
+  const target = 'https://www.bing.com/search?setlang=en-US&cc=US&count=10&q=' + encodeURIComponent(q);
+  const r = await fetch('https://r.jina.ai/' + target, {
+    headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json', 'X-Preset': 'reader' },
+    signal: timeoutSignal(9000)
+  });
+  if (!r.ok) throw new Error('Jina HTTP ' + r.status);
+  const payload = await r.json();
+  const markdown = String(payload?.data?.content || payload?.content || '');
+  if (!markdown) throw new Error('Jina returned no search results');
+  const results = parseMarkdownSerp(markdown);
+  if (results.length < 2) throw new Error('Jina search had no links');
+  return results;
+}
+
+const serpCache = new Map();
+const SERP_CACHE_MS = 5 * 60 * 1000;
+
+async function searchWeb(q) {
+  const key = String(q || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const hit = serpCache.get(key);
+  if (hit && Date.now() - hit.at < SERP_CACHE_MS) return hit.results;
+
+  let results = [];
+  try {
+    results = await searchBingViaJina(q);
+  } catch {
+    // Fall back to the direct Bing endpoints.
+    const [html, rss] = await Promise.all([
+      searchBingHtml(q).catch(() => []),
+      searchBing(q).catch(() => [])
+    ]);
+    const seen = new Set();
+    for (let i = 0; i < Math.max(html.length, rss.length); i++) {
+      for (const r of [html[i], rss[i]]) {
+        if (!r || !r.url || seen.has(urlKey(r.url))) continue;
+        seen.add(urlKey(r.url));
+        results.push(r);
+      }
+    }
+    results = results.slice(0, 10);
+  }
+
+  if (serpCache.size > 60) serpCache.clear();
+  serpCache.set(key, { at: Date.now(), results });
   return results;
 }
 
@@ -468,6 +573,263 @@ async function searchGoogleNews(q, limit = 5) {
 }
 
 // ---------------------------------------------------------------------------
+// Sports / standings fast path
+// ---------------------------------------------------------------------------
+// Queries like "f1 leaderboard" need the current tables, not a one-paragraph summary.
+// Wikipedia's full article HTML carries those standings tables, so this path reads the
+// whole article, pulls out the ranked tables, and hands the model compact rows such as
+// "1 | Kimi Antonelli | 412".
+
+const STANDINGS_RE = /\b(leaderboard|standings?|points? table|league table|rankings?|ranked|table|who(?:'s| is| are) (?:leading|top|first|winning)|current (?:champions?|leaders?)|results?|schedule|fixtures?|championship)\b/i;
+const SPORTS_RE = /\b(f1|formula (?:1|one)|grand prix|motogp|nascar|indycar|premier league|epl|la liga|laliga|serie a|bundesliga|ligue 1|champions league|europa league|nba|wnba|nfl|mlb|nhl|mls|ipl|indian premier league|bbl|big bash|cricket|test series|odi|t20|world cup|super bowl|playoffs?|wimbledon|us open|australian open|french open|roland garros|atp|wta|tour de france|olympics?|medal table|rugby|six nations|uefa|fifa)\b/i;
+const sportsCache = new Map();
+const SPORTS_CACHE_MS = 10 * 60 * 1000;
+
+function isStandingsQuery(query) {
+  const q = String(query || '');
+  if (!SPORTS_RE.test(q)) return false;
+  if (!STANDINGS_RE.test(q) && !RECENCY_RE.test(q)) return false;
+  // History, rules and predictions want prose, not the live table.
+  if (/\b(?:predict(?:ion|ions)?|fantasy|how to|rules|explain|history of|when (?:did|was)|who won|who was)\b/i.test(q)) return false;
+  // An explicit past year means a historical season. Only the current (or a future)
+  // season should be resolved through the live-standings fast path.
+  const now = new Date().getUTCFullYear();
+  const years = [...q.matchAll(/\b(19\d{2}|20\d{2})\b/g)].map(m => Number(m[1]));
+  if (years.some(y => y < now)) return false;
+  return true;
+}
+
+function wikiYearSpan(startMonth) {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  return now.getUTCMonth() + 1 >= startMonth ? `${y}-${String(y + 1).slice(-2)}` : `${y - 1}-${String(y).slice(-2)}`;
+}
+
+function sportsArticleCandidates(query) {
+  const lower = String(query || '').toLowerCase();
+  const y = new Date().getUTCFullYear();
+  const out = [];
+  const add = (...titles) => { for (const t of titles) if (t && !out.includes(t)) out.push(t); };
+
+  if (/\bf1\b|formula (?:1|one)|grand prix/.test(lower)) {
+    add(`${y} Formula One World Championship`, `${y} Formula One season`, 'Formula One',
+      'List of Formula One World Drivers\' Champions', 'List of Formula One World Constructors\' Champions');
+  } else if (/motogp/.test(lower)) {
+    add(`${y} MotoGP World Championship`, `${y} Grand Prix motorcycle racing season`, 'MotoGP');
+  } else if (/premier league|\bepl\b/.test(lower)) {
+    add(`${wikiYearSpan(7)} Premier League`, 'Premier League');
+  } else if (/champions league/.test(lower)) {
+    add(`${wikiYearSpan(7)} UEFA Champions League`, 'UEFA Champions League');
+  } else if (/la liga|laliga/.test(lower)) {
+    add(`${wikiYearSpan(7)} La Liga`, 'La Liga');
+  } else if (/serie a/.test(lower)) {
+    add(`${wikiYearSpan(7)} Serie A`, 'Serie A');
+  } else if (/bundesliga/.test(lower)) {
+    add(`${wikiYearSpan(7)} Bundesliga`, 'Bundesliga');
+  } else if (/\bnba\b/.test(lower)) {
+    add(`${wikiYearSpan(9)} NBA season`, 'NBA');
+  } else if (/\bwnba\b/.test(lower)) {
+    add(`${y} WNBA season`, 'WNBA');
+  } else if (/\bnfl\b/.test(lower)) {
+    add(`${y} NFL season`, 'NFL');
+  } else if (/\bmlb\b/.test(lower)) {
+    add(`${y} Major League Baseball season`, 'Major League Baseball');
+  } else if (/\bnhl\b/.test(lower)) {
+    add(`${wikiYearSpan(9)} NHL season`, 'NHL');
+  } else if (/\bmls\b/.test(lower)) {
+    add(`${y} Major League Soccer season`, 'Major League Soccer');
+  } else if (/\bipl\b|indian premier league/.test(lower)) {
+    add(`${y} Indian Premier League`, 'Indian Premier League');
+  } else if (/cricket|test series|\bodi\b|\bt20\b/.test(lower)) {
+    add(`${y} Cricket World Cup`, 'ICC Men\'s Cricket World Cup', 'International Cricket Council rankings', 'Cricket');
+  } else if (/wimbledon|us open|australian open|french open|roland garros|\batp\b|\bwta\b/.test(lower)) {
+    add(`${y} ATP Tour`, `${y} WTA Tour`, 'ATP rankings', 'WTA rankings', 'Grand Slam (tennis)');
+  } else if (/tour de france/.test(lower)) {
+    add(`${y} Tour de France`, 'Tour de France');
+  } else if (/olympics?|medal table/.test(lower)) {
+    add(`${y} Winter Olympics medal table`, `${y} Summer Olympics medal table`, 'Olympic medal table');
+  } else if (/rugby|six nations/.test(lower)) {
+    add(`${y} Six Nations Championship`, 'Six Nations Championship', 'Rugby union');
+  }
+
+  add(`${query} ${y}`, `${query} ${y} season`, query);
+  return out.slice(0, 8);
+}
+
+async function wikiSearchTitles(query, limit = 5) {
+  const u = new URL('https://en.wikipedia.org/w/api.php');
+  const params = {
+    action: 'query', format: 'json', formatversion: '2', list: 'search',
+    srsearch: query, srlimit: String(limit), srnamespace: '0'
+  };
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  const r = await fetch(u, { headers: { 'User-Agent': BOT_UA, Accept: 'application/json' }, signal: timeoutSignal(5000) });
+  if (!r.ok) throw new Error('Wikipedia HTTP ' + r.status);
+  const data = await r.json();
+  return (data?.query?.search || []).map(x => x?.title).filter(Boolean);
+}
+
+function tableRows(tableHtml) {
+  return [...String(tableHtml).matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(m => m[1]);
+}
+
+function rowCells(rowHtml) {
+  return [...String(rowHtml).matchAll(/<(th|td)\b[^>]*>([\s\S]*?)<\/\1>/gi)]
+    .map(m => decodeXml(m[2]).replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+}
+
+// Turns one wiki table into compact rows. Standings tables keep only the position,
+// name and numeric columns (points, played, wins, goal difference, ...), while other
+// tables fall back to a short generic rendering.
+function tableToText(tableHtml, query = '', maxRows = 34) {
+  const rows = tableRows(tableHtml);
+  const lines = [];
+  const seen = new Set();
+  let header = null;
+  let posIdx = -1, nameIdx = -1;
+  let keepIdx = [];
+  const push = line => {
+    const t = String(line || '').replace(/\s+/g, ' ').trim();
+    if (t && !seen.has(t)) { seen.add(t); lines.push(t); }
+  };
+
+  for (const row of rows) {
+    const cells = rowCells(row);
+    if (!cells.length) continue;
+    const lower = cells.map(c => c.toLowerCase());
+    const maybePos = lower.findIndex(c => /^(?:pos\.?|position|rank|#|\d+\.?)$/.test(c));
+    const maybePts = lower.findIndex(c => /^(?:points|pts|pct|percentage|w|wins|l|losses|d|draws|gf|ga|gd|gb|pld|p|mp|played|otl|p\b)/.test(c));
+    const maybeName = lower.findIndex(c => /^(?:driver|constructor|team|club|player|name|nation|country)$/.test(c));
+    if (maybeName >= 0 && maybePts >= 0) {
+      header = cells;
+      posIdx = maybePos;
+      nameIdx = maybeName;
+      keepIdx = cells.map((h, i) => i).filter(i => i === posIdx || i === nameIdx || /^(?:points|pts|pct|percentage|w|wins|l|losses|d|draws|gf|ga|gd|gb|pld|p|mp|played|otl)$/i.test(cells[i]));
+      if (keepIdx.length < 2) keepIdx = [posIdx, nameIdx, maybePts].filter(i => i >= 0);
+      push(keepIdx.map(i => cells[i] || '').filter(Boolean).join(' | '));
+      continue;
+    }
+    if (!header) continue;
+    const picked = keepIdx.map(i => cells[i] || '').filter(Boolean);
+    if (picked.length < 2) continue;
+    // Only ranked rows: the first kept column is a position when the table has one.
+    if (posIdx >= 0 && !/^\d+$/.test(cells[posIdx] || '')) continue;
+    // Skip rowspan continuations and grouped-result cells such as "Race: 2; Sprint: 1".
+    const nameCell = nameIdx >= 0 ? (cells[nameIdx] || '') : '';
+    const pickedText = picked.join(' ');
+    if (/^(?:\d+\s*)+$/.test(nameCell) || /(?:race|sprint)\s*:\s*\d/i.test(pickedText) || /^(?:\d+\s+){2,}\d+$/.test(pickedText)) continue;
+    push(picked.join(' | '));
+    if (lines.length >= maxRows) break;
+  }
+
+  if (!lines.length) {
+    for (const row of rows.slice(0, 12)) {
+      const cells = rowCells(row).slice(0, 9);
+      if (cells.length >= 2) push(cells.join(' | '));
+    }
+  }
+  return lines.join('\n');
+}
+
+function standingsFromArticle(html, query) {
+  const tables = [...String(html).matchAll(/<table\b[\s\S]*?<\/table>/gi)].map(m => m[0]);
+  const scored = [];
+  for (const table of tables) {
+    const text = tableToText(table, query, 40);
+    if (!text || text.length < 40) continue;
+    const lower = text.toLowerCase();
+    let score = 0;
+    if (/\b(?:pos|rank)\b/.test(lower.slice(0, 300))) score += 3;
+    if (/\b(?:points|pts|pct|wins?|losses?|draws?|played|pld|gd|gb)\b/.test(lower)) score += 3;
+    for (const w of keywords(query)) if (lower.includes(w)) score += 2;
+    score += Math.min(text.split('\n').length, 22) / 8;
+    scored.push({ text, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  const picked = [];
+  let total = 0;
+  for (const t of scored) {
+    if (picked.some(p => p.text.slice(0, 300) === t.text.slice(0, 300))) continue;
+    if (total + t.text.length > 7000) continue;
+    picked.push(t);
+    total += t.text.length + 2;
+    if (picked.length >= 3) break;
+  }
+  return picked.map(p => p.text).join('\n\n');
+}
+
+async function readWikipediaArticle(title, query = '') {
+  const u = new URL('https://en.wikipedia.org/w/api.php');
+  const params = {
+    action: 'parse', format: 'json', formatversion: '2', page: title,
+    prop: 'text', redirects: '1', disableeditsection: '1', disabletoc: '1'
+  };
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  const r = await fetch(u, { headers: { 'User-Agent': BOT_UA, Accept: 'application/json' }, signal: timeoutSignal(6000) });
+  if (!r.ok) throw new Error('Wikipedia HTTP ' + r.status);
+  const data = await r.json();
+  const parse = data?.parse;
+  if (!parse?.text) throw new Error('Wikipedia returned no article');
+  const html = String(parse.text);
+  const intro = htmlToText(html).text.slice(0, 1800);
+  const tables = standingsFromArticle(html, query || title);
+  const content = [intro, tables ? 'Current standings / results tables extracted from the article:\n\n' + tables : '']
+    .filter(Boolean).join('\n\n').slice(0, 9000);
+  return {
+    title: parse.title || title,
+    url: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(String(parse.title || title).replace(/ /g, '_')),
+    content
+  };
+}
+
+async function sportsStandingsSearch(query) {
+  const key = String(query || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const cached = sportsCache.get(key);
+  if (cached && Date.now() - cached.at < SPORTS_CACHE_MS) return cached.results;
+
+  const results = [];
+  const tried = new Set();
+  const tryTitle = async title => {
+    const t = String(title || '').trim();
+    if (!t || tried.has(t.toLowerCase())) return;
+    tried.add(t.toLowerCase());
+    try {
+      const page = await readWikipediaArticle(t, query);
+      if (!page.content || page.content.length < 250) return;
+      results.push({
+        title: page.title + ' - Wikipedia (full standings)',
+        url: page.url,
+        source: 'Wikipedia',
+        publishedAt: '',
+        snippet: page.content.slice(0, 300),
+        content: page.content,
+        fullContent: true
+      });
+    } catch { /* try the next title */ }
+  };
+
+  let candidates = sportsArticleCandidates(query);
+  for (const title of candidates) {
+    await tryTitle(title);
+    if (results.length >= 2) break;
+  }
+  if (!results.length) {
+    try {
+      const found = await wikiSearchTitles(query + ' standings', 5);
+      candidates = [...found, ...candidates];
+      for (const title of candidates) {
+        await tryTitle(title);
+        if (results.length >= 2) break;
+      }
+    } catch { /* no titles */ }
+  }
+  if (sportsCache.size > 40) sportsCache.clear();
+  sportsCache.set(key, { at: Date.now(), results });
+  return results;
+}
+
+// ---------------------------------------------------------------------------
 // Combined web search + page reading
 // ---------------------------------------------------------------------------
 
@@ -509,6 +871,16 @@ function bestPassages(text, query, max = 2500) {
   return picked.sort((a, b) => a.i - b.i).map(x => x.c).join(' ... ');
 }
 
+// Social-media home pages and directory spam show up for broad queries but never
+// answer a factual question, so drop them before ranking.
+const JUNK_HOST_RE = /(^|\.)(?:youtube\.com|youtu\.be|instagram\.com|facebook\.com|fb\.com|tiktok\.com|pinterest\.[a-z.]+|twitter\.com|x\.com|threads\.net|snapchat\.com|tumblr\.com|quora\.com|cylex\.[a-z.]+|yellowpages\.[a-z.]+|mapquest\.com|whitepages\.com)$/i;
+
+function isJunkResult(url) {
+  try {
+    return JUNK_HOST_RE.test(new URL(url).hostname.replace(/^www\./, '').toLowerCase());
+  } catch { return true; }
+}
+
 function isReadable(url) {
   try {
     const u = new URL(url);
@@ -522,22 +894,20 @@ function withDeadline(promise, ms) {
   return Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), Math.max(0, ms)))]);
 }
 
+// Yahoo, DuckDuckGo and Mojeek now answer server-side requests with 500s, captchas
+// or empty challenge pages. searchWeb tries Jina's Bing reader first and falls back
+// to the direct Bing HTML + RSS endpoints.
 const WEB_ENGINES = {
-  duckduckgo: searchDuckDuckGo,
-  duckduckgoLite: searchDuckDuckGoLite,
-  bing: searchBingHtml,
-  bingRss: searchBing,
-  yahoo: searchYahoo,
-  mojeek: searchMojeek
+  web: searchWeb
 };
 
 async function webSearch(query, { read = true, maxResults = 7, maxRead = 4, readBudgetMs = 7000 } = {}) {
   const recent = RECENCY_RE.test(query);
   const debug = { engines: {}, read: [] };
-  const run = async (name, fn) => {
+  const run = async (name, fn, ms = 6000) => {
     const t0 = Date.now();
     try {
-      const out = await withDeadline(fn(query), 5000);
+      const out = await withDeadline(fn(query), ms);
       debug.engines[name] = { count: out.length, ms: Date.now() - t0 };
       return out;
     } catch (err) {
@@ -547,25 +917,31 @@ async function webSearch(query, { read = true, maxResults = 7, maxRead = 4, read
   };
 
   const engineNames = Object.keys(WEB_ENGINES);
-  const [instant, wiki, news, ...engineResults] = await Promise.all([
-    run('instant', searchInstantAnswer),
-    run('wikipedia', searchWikipedia),
-    run('googleNews', q => searchGoogleNews(q, recent ? 5 : 3)),
-    ...engineNames.map(n => run(n, WEB_ENGINES[n]))
+  const sportsQuery = isStandingsQuery(query);
+  const [sports, wiki, news, ...engineResults] = await Promise.all([
+    sportsQuery
+      ? withDeadline(sportsStandingsSearch(query), 7000).catch(() => [])
+      : Promise.resolve([]),
+    sportsQuery ? Promise.resolve([]) : run('wikipedia', searchWikipedia),
+    run('googleNews', q => searchGoogleNews(q, recent || sportsQuery ? 5 : 3)),
+    ...engineNames.map(n => run(n, WEB_ENGINES[n], n === 'web' ? 9500 : 6000))
   ]);
 
   // Interleave the general engines so one blocked engine doesn't matter.
   const web = [];
   for (let i = 0; i < 10; i++) for (const list of engineResults) if (list[i]) web.push(list[i]);
   const newsItems = news.map(n => ({ ...n, snippet: n.text }));
-  const ordered = recent
-    ? [...newsItems.slice(0, 2), ...web.slice(0, 4), ...instant, ...wiki.slice(0, 1), ...newsItems.slice(2), ...web.slice(4)]
-    : [...instant, ...wiki.slice(0, 1), ...web.slice(0, 5), ...newsItems.slice(0, 1), ...web.slice(5), ...wiki.slice(1), ...newsItems.slice(1)];
+  const ordered = sports.length
+    ? [...sports, ...newsItems.slice(0, 2), ...web.slice(0, 4), ...web.slice(4), ...newsItems.slice(2)]
+    : recent
+      ? [...newsItems.slice(0, 2), ...web.slice(0, 4), ...wiki.slice(0, 1), ...newsItems.slice(2), ...web.slice(4)]
+      : [...wiki.slice(0, 1), ...web.slice(0, 5), ...newsItems.slice(0, 1), ...web.slice(5), ...wiki.slice(1), ...newsItems.slice(1)];
 
   const seen = new Set();
   const results = [];
   for (const r of ordered) {
     if (!r || !r.title || !/^https?:\/\//i.test(r.url || '')) continue;
+    if (isJunkResult(r.url)) continue;
     const key = urlKey(r.url);
     const titleKey = String(r.title).toLowerCase().replace(/\W+/g, ' ').trim().slice(0, 60);
     if (seen.has(key) || seen.has(titleKey)) continue;
@@ -577,9 +953,10 @@ async function webSearch(query, { read = true, maxResults = 7, maxRead = 4, read
       source: r.source || hostOf(r.url),
       publishedAt: r.publishedAt || '',
       snippet: String(r.snippet || '').slice(0, 500),
-      content: r.content || ''
+      content: r.content || '',
+      fullContent: r.fullContent === true
     });
-    if (results.length >= maxResults) break;
+    if (results.length >= Math.max(maxResults, sports.length ? 8 : 0)) break;
   }
 
   if (read) {
@@ -610,7 +987,10 @@ async function webSearch(query, { read = true, maxResults = 7, maxRead = 4, read
   }
 
   for (const r of results) {
-    r.content = r.content ? bestPassages(r.content, query, 2500) : r.snippet;
+    r.content = r.content
+      ? (r.fullContent ? String(r.content).slice(0, 9000) : bestPassages(r.content, query, 2500))
+      : r.snippet;
+    delete r.fullContent;
   }
   return { query, results, debug };
 }
@@ -663,7 +1043,7 @@ function needsWebSearch(text) {
   // Questions about the assistant itself
   if (/^(who|what) are you\b|\byour name\b|^how are you\b|^what can you do\b/i.test(lower)) return false;
   // Clear search / factual intent
-  if (/\b(search|look up|lookup|google|find out|latest|news|today|current(ly)?|recent(ly)?|price|weather|score|who|what|when|where|which|why|how|is|are|was|were|does|did|define|definition|meaning|tell me about|history of|facts? about|compare|vs\.?|versus)\b/i.test(lower)) return true;
+  if (/\b(search|look up|lookup|google|find out|latest|news|today|current(ly)?|recent(ly)?|price|weather|score|scores|standings?|leaderboard|rankings?|who|what|when|where|which|why|how|is|are|was|were|does|did|define|definition|meaning|tell me about|history of|facts? about|compare|vs\.?|versus|f1|formula 1|nba|nfl|nhl|mlb|ipl|premier league|champions league)\b/i.test(lower)) return true;
   if (t.includes('?')) return true;
   // Short topic lookups like "eiffel tower height"
   return wordCount <= 8;
@@ -1059,12 +1439,12 @@ async function handleLLM7(req, res) {
   const payload = await requestBody(req);
   const { messages, model, temperature } = payload;
   if (!Array.isArray(messages) || !messages.length) return res.status(400).json({ error: 'No messages.' });
-  const id = typeof model === 'string' && /^[A-Za-z0-9._\/-]{1,80}$/.test(model)
+  const id = typeof model === 'string' && /^[A-Za-z0-9._\/:-]{1,80}$/.test(model)
     ? model
     : (process.env.LLM7_MODEL || 'default');
   const headers = { 'Content-Type': 'application/json' };
   if (process.env.LLM7_API_KEY) headers.Authorization = `Bearer ${process.env.LLM7_API_KEY}`;
-  const body = { model: id, stream: true, max_tokens: 800 };
+  const body = { model: id, stream: true, max_tokens: 1200 };
   if (typeof temperature === 'number') body.temperature = temperature;
   return streamChatWithSearch(res, {
     endpoint: 'https://api.llm7.io/v1/chat/completions',
@@ -1074,8 +1454,26 @@ async function handleLLM7(req, res) {
     payload,
     providerName: 'LLM7',
     // Grounded answers include citations and a sources list, so they get more room.
-    groundedMaxTokens: 1400
+    groundedMaxTokens: 1800
   });
+}
+
+// The model picker is built from this list. It is proxied so the browser never
+// has to deal with CORS and so the response can be cached at the edge.
+async function handleLLM7Models(req, res) {
+  if (req.method !== 'GET') return res.status(405).json({ error: 'Use GET.' });
+  try {
+    const upstream = await fetch('https://api.llm7.io/v1/models', {
+      headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json' },
+      signal: timeoutSignal(8000)
+    });
+    if (!upstream.ok) throw new Error('HTTP ' + upstream.status);
+    const data = await upstream.json();
+    res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
+    return res.status(200).json(data);
+  } catch {
+    return res.status(502).json({ object: 'list', data: [] });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1085,7 +1483,10 @@ async function handleLLM7(req, res) {
 export default async function handler(req, res) {
   const provider = String(req.query?.provider || '');
   if (provider === 'pollinations') return handlePollinations(req, res);
-  if (provider === 'llm7') return handleLLM7(req, res);
+  if (provider === 'llm7') {
+    if (String(req.query?.models || '') === '1' && req.method === 'GET') return handleLLM7Models(req, res);
+    return handleLLM7(req, res);
+  }
   if (provider) return res.status(404).json({ error: 'Unknown provider route.' });
   if (String(req.query?.ground || '') === '1') return handleGroundRequest(req, res);
   if (req.method !== 'GET') return res.status(405).json({ error: 'Use GET.' });
