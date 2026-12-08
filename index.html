@@ -3054,7 +3054,6 @@ html:not([data-mode="cli"]) .home-hero p { margin: 0 auto; max-width: 52ch; text
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"></script>
-  <script async src="https://js.puter.com/v2/"></script>
 </head>
 <body>
 <noscript><p style="padding:24px;font-family:sans-serif">Kepler needs JavaScript to run.</p></noscript>
@@ -3889,7 +3888,7 @@ const CATION_MODEL = { group: 'Agents', id: CATION_ID, name: 'Cation (MANEX)' };
 const LLM7_MODEL = { group: 'Free providers', id: 'llm7:default', name: 'LLM7' };
 const FIXED_PROVIDER_MODELS = [
   KILO_AUTO_MODEL,
-  { group: 'Keyless · Vireonix', id: 'vireonix:auto', name: 'Auto (no key)' },
+  { group: 'Keyless · Vireonix', id: 'vireonix:auto', name: 'Auto · public fair-use' },
   { group: 'Pollinations', id: 'pollinations:openai', name: 'OpenAI (Pollinations)' },
   { group: 'OVHcloud', id: 'ovh:Qwen3.5-9B', name: 'Qwen3.5-9B' },
   { group: 'OVHcloud', id: 'ovh:Qwen3.6-27B', name: 'Qwen3.6-27B' },
@@ -4055,9 +4054,27 @@ async function loadProviderModels() {
 async function loadFreeModels() {
   await loadProviderModels();
 }
+let puterLoadPromise = null;
+function loadPuterSdk() {
+  if (window.puter?.ai) return Promise.resolve(window.puter);
+  if (!puterLoadPromise) puterLoadPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://js.puter.com/v2/';
+    script.async = true;
+    script.onload = () => window.puter?.ai ? resolve(window.puter) : reject(new Error('Puter SDK did not initialize.'));
+    script.onerror = () => reject(new Error('Could not load Puter.js.'));
+    document.head.appendChild(script);
+  });
+  return puterLoadPromise;
+}
 async function connectPuterModels() {
-  const puter = window.puter;
-  if (!puter?.ai?.listModels) { toast('Puter is still loading. Try again in a moment.'); return; }
+  let puter = window.puter;
+  if (!puter?.ai?.listModels) {
+    try { await loadPuterSdk(); }
+    catch (err) { toast(err?.message || 'Could not load Puter.js.'); return; }
+    toast('Puter is ready. Choose Connect Puter again to sign in and load its models.');
+    return;
+  }
   try {
     if (puter.auth && !puter.auth.isSignedIn()) await puter.auth.signIn();
     const models = await puter.ai.listModels();
