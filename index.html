@@ -5694,7 +5694,7 @@ function needsFreshLookup(question) {
     /\b(?:code|app|website|search engine|feature|project|repo|file|function|script|api|tool)\b/i.test(q);
   if (implementationRequest) return false;
   return extractWebUrls(q).length > 0 ||
-    /\b(?:latest|current|today|tonight|now|recent|this week|this month|this season|this year|as of|breaking|news|results?|score|standings|schedule|upcoming|live|who won|just finished|last night|yesterday|grand prix|election|president|prime minister|ceo|stock|share price|exchange rate|forecast|weather|release date|latest version|current version)\b/i.test(q);
+    /\b(?:latest|current|today|tonight|now|recent|this week|this month|this season|this year|as of|breaking|news|results?|score|standings|leaderboards?|rankings?|tables?|schedule|upcoming|live|who won|just finished|last night|yesterday|grand prix|election|president|prime minister|ceo|stock|share price|exchange rate|forecast|weather|release date|latest version|current version)\b/i.test(q);
 }
 async function googleNewsContext(question, signal) {
   try {
