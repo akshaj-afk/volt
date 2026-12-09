@@ -442,66 +442,21 @@
   .model-select-btn:hover { border-color: rgba(var(--accent-rgb), 0.4); color: var(--accent); }
   .model-btn-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px;}
   .model-caret{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;flex:0 0 auto;opacity:.8}
-  
-  .model-picker-dialog{width:min(980px,calc(100vw - 32px));height:min(740px,calc(100dvh - 40px));max-width:none;max-height:none;margin:auto;padding:0;overflow:hidden;border:1px solid var(--border);border-radius:22px;background:var(--surface);color:var(--text);box-shadow:0 28px 90px rgba(0,0,0,.4);}
-  .model-picker-dialog[open]{display:flex;}
-  .model-picker-dialog::backdrop{background:rgba(8,10,18,.68);backdrop-filter:blur(7px);}
-  .model-picker-shell{display:flex;flex-direction:column;width:100%;height:100%;min-height:0;}
-  .model-picker-header{display:grid;grid-template-columns:minmax(180px,1fr) minmax(240px,420px) 38px;align-items:center;gap:20px;padding:20px 22px;border-bottom:1px solid var(--border);}
-  .model-picker-kicker{font:var(--label);color:var(--accent);margin-bottom:5px;}
-  .model-picker-title{margin:0;font:600 20px/1.2 var(--font-ui);letter-spacing:-.02em;color:var(--text);}
-  .model-picker-subtitle{margin:5px 0 0;font-size:12px;color:var(--muted);}
-  .model-picker-search{display:flex;align-items:center;gap:10px;height:44px;padding:0 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);color:var(--muted);}
-  .model-picker-search:focus-within{border-color:var(--accent);box-shadow:var(--glow);}
-  .model-picker-search svg{width:17px;height:17px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;}
-  .model-picker-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--text);font:13px var(--font-ui);}
-  .model-picker-search input::placeholder{color:var(--muted);}
-  .model-picker-search kbd{flex:0 0 auto;padding:3px 6px;border:1px solid var(--border);border-radius:6px;font:10px var(--font-mono);color:var(--muted);}
-  .model-picker-close{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:10px;background:transparent;color:var(--muted);}
-  .model-picker-close:hover{background:var(--hover);color:var(--text);}
-  .model-picker-close svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;}
-  .model-picker-body{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:0;flex:1;}
-  .model-menu-companies{overflow:auto;padding:12px;border-right:1px solid var(--border);background:var(--surface-2);}
-  .model-company-btn{width:100%;display:flex;align-items:center;gap:10px;padding:9px 10px;border:0;border-radius:11px;background:transparent;color:var(--text-2);font-size:12.5px;font-weight:600;text-align:left;cursor:pointer;}
-  .model-company-btn:hover{background:var(--hover);color:var(--text);}
+  .model-menu{position:absolute;top:calc(100% + 10px);left:0;width:min(560px, calc(100vw - 24px));max-height:min(70vh,560px);overflow:hidden;background:var(--surface);border:var(--rule);border-radius:16px;box-shadow:var(--shadow-lg);z-index:80;display:grid;grid-template-columns:170px 1fr;}
+  .model-menu[hidden]{display:none !important;}
+  .model-menu-head{grid-column:1/-1;padding:10px 12px;font-size:12px;font-weight:700;color:var(--muted);border-bottom:1px solid var(--border);}
+  .model-menu-companies{padding:8px;border-right:1px solid var(--border);overflow:auto;max-height:calc(min(70vh,560px) - 42px);background:var(--surface-2);}
+  .model-menu-list{padding:8px;overflow:auto;max-height:calc(min(70vh,560px) - 42px);}
+  .model-company-btn{width:100%;display:flex;align-items:center;gap:8px;padding:8px 10px;border:0;background:transparent;color:var(--text-2);border-radius:10px;font-size:12px;font-weight:600;text-align:left;cursor:pointer;}
+  .model-company-btn:hover{background:var(--accent-soft);color:var(--text);}
   .model-company-btn.active{background:var(--accent-soft);color:var(--accent);}
-  .model-company-btn small{margin-left:auto;color:var(--muted);font:11px var(--font-mono);}
-  .model-logo{position:relative;display:inline-grid;place-items:center;flex:0 0 auto;width:34px;height:34px;overflow:hidden;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text-2);}
-  .model-logo-fallback{font-size:10px;font-weight:700;letter-spacing:-.04em;}
-  .model-logo img{position:absolute;inset:0;width:100%;height:100%;padding:6px;object-fit:contain;background:var(--surface);border-radius:inherit;}
-  .model-company-btn .model-logo{width:24px;height:24px;border-radius:7px;}
-  .model-company-btn .model-logo img{padding:4px;}
-  .model-picker-results{display:flex;flex-direction:column;min-width:0;min-height:0;}
-  .model-picker-results-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 20px 12px;}
-  .model-picker-results-title{font-size:13px;font-weight:700;color:var(--text);}
-  .model-picker-results-hint{margin-top:3px;font-size:11px;color:var(--muted);}
-  .model-picker-count{flex:0 0 auto;font:11px var(--font-mono);color:var(--muted);}
-  .model-menu-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:8px;overflow:auto;min-height:0;padding:4px 16px 14px;}
-  .model-item{width:100%;min-width:0;display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:10px;min-height:62px;padding:9px 11px;border:1px solid var(--border);border-radius:13px;background:var(--surface-2);color:var(--text);text-align:left;cursor:pointer;}
-  .model-item:hover{border-color:rgba(var(--accent-rgb),.45);background:var(--hover);}
-  .model-item.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);}
-  .model-item-copy{display:flex;flex-direction:column;gap:3px;min-width:0;}
-  .model-item-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:600;}
-  .model-item-id{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:10px var(--font-mono);color:var(--muted);}
-  .model-item-note{font-size:10px;color:var(--muted);white-space:nowrap;}
-  .model-empty{grid-column:1/-1;padding:32px 12px;text-align:center;color:var(--muted);font-size:13px;}
-  .model-picker-more{align-self:center;margin:0 0 14px;padding:8px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);color:var(--text-2);font-size:12px;}
-  .model-picker-more:hover{border-color:var(--accent);color:var(--accent);}
-  @media(max-width:700px){
-    .model-picker-dialog{width:calc(100vw - 16px);height:calc(100dvh - 16px);border-radius:17px;}
-    .model-picker-header{grid-template-columns:minmax(0,1fr) 38px;gap:12px;padding:15px;}
-    .model-picker-copy{grid-column:1;}
-    .model-picker-search{grid-column:1/-1;grid-row:2;}
-    .model-picker-close{grid-column:2;grid-row:1;}
-    .model-picker-title{font-size:18px;}
-    .model-picker-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);}
-    .model-menu-companies{display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;padding:9px;border-right:0;border-bottom:1px solid var(--border);}
-    .model-company-btn{width:auto;flex:0 0 auto;gap:7px;padding:7px 9px;}
-    .model-company-btn small{margin-left:2px;}
-    .model-picker-results-head{padding:12px 14px 9px;}
-    .model-menu-list{grid-template-columns:minmax(0,1fr);padding:4px 10px 12px;}
-  }
-  
+  .model-company-btn img{width:16px;height:16px;border-radius:4px;object-fit:contain;background:rgba(255,255,255,.08);}
+  .model-item{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 10px;border:0;background:transparent;color:var(--text);border-radius:10px;font-size:13px;text-align:left;cursor:pointer;}
+  .model-item:hover{background:var(--accent-soft);}
+  .model-item.active{background:var(--accent-soft);color:var(--accent);font-weight:600;}
+  .model-item small{color:var(--muted);font-size:11px;}
+  .model-empty{padding:14px 10px;color:var(--muted);font-size:12px;}
+  @media (max-width: 700px){ .model-menu{grid-template-columns:1fr; width:min(420px, calc(100vw - 24px));} .model-menu-companies{max-height:160px;border-right:0;border-bottom:1px solid var(--border);display:flex;gap:6px;overflow:auto;} .model-company-btn{width:auto;white-space:nowrap;} }
   /* hide native select used for state compatibility */
   #model.model-select{position:absolute !important;opacity:0 !important;pointer-events:none !important;width:1px !important;height:1px !important;padding:0 !important;border:0 !important;min-height:0 !important;}
   .model-select:hover { border-color: rgba(var(--accent-rgb), 0.4); color: var(--accent); }
@@ -3237,39 +3192,16 @@ html:not([data-mode="cli"]) .home-hero p { margin: 0 auto; max-width: 52ch; text
                 <div class="popover" id="popover"></div>
               </div>
               <div class="model-wrap model-pill-wrap" id="modelWrap">
-                <button class="model-select-btn" id="modelBtn" type="button" title="Choose model" aria-haspopup="dialog" aria-expanded="false">
+                <button class="model-select-btn" id="modelBtn" type="button" title="Choose model" aria-haspopup="listbox" aria-expanded="false">
                   <img id="modelBadge" class="model-badge" alt="" aria-hidden="true" />
                   <span id="modelBtnLabel" class="model-btn-label">Auto</span>
                   <svg class="model-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                 </button>
-                <dialog class="model-picker-dialog" id="modelMenu" aria-labelledby="modelPickerTitle">
-                  <div class="model-picker-shell">
-                    <header class="model-picker-header">
-                      <div class="model-picker-copy">
-                        <div class="model-picker-kicker">Kepler models</div>
-                        <h2 class="model-picker-title" id="modelPickerTitle">Choose a model</h2>
-                        <p class="model-picker-subtitle" id="modelPickerSubtitle">Fast search, clear model details, and instant switching.</p>
-                      </div>
-                      <label class="model-picker-search">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
-                        <input id="modelPickerSearch" type="search" placeholder="Search models or providers…" autocomplete="off" spellcheck="false" />
-                        <kbd>ESC</kbd>
-                      </label>
-                      <button class="model-picker-close" id="modelPickerClose" type="button" aria-label="Close model picker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-                    </header>
-                    <div class="model-picker-body">
-                      <nav class="model-menu-companies" id="modelCompanies" aria-label="Model providers"></nav>
-                      <section class="model-picker-results" aria-label="Available models">
-                        <div class="model-picker-results-head">
-                          <div><div class="model-picker-results-title" id="modelPickerSection">Models</div><div class="model-picker-results-hint" id="modelPickerHint">Choose a model to use in this chat.</div></div>
-                          <span class="model-picker-count" id="modelPickerCount"></span>
-                        </div>
-                        <div class="model-menu-list" id="modelList" role="listbox" aria-label="Models"></div>
-                        <button class="model-picker-more" id="modelPickerMore" type="button" hidden>Show more</button>
-                      </section>
-                    </div>
-                  </div>
-                </dialog>
+                <div class="model-menu" id="modelMenu" hidden>
+                  <div class="model-menu-head">Model catalogue</div>
+                  <div class="model-menu-companies" id="modelCompanies"></div>
+                  <div class="model-menu-list" id="modelList" role="listbox" aria-label="Models"></div>
+                </div>
                 <select class="model-select" id="model" title="Choose model" aria-hidden="true" tabindex="-1" style="position:absolute;opacity:0;pointer-events:none;width:1px;height:1px"></select>
               </div>
               <label class="think-toggle" title="When on, Kepler reasons more carefully and writes longer answers">
@@ -4746,28 +4678,10 @@ function deleteChat(id) {
 /* ============================ MODELS ============================ */
 function selectedModel() { return prefs.model || MODELS[0].id; }
 function autoModel(id) { return id === AUTO_MODEL.id || id === KILO_AUTO_MODEL.id || id === 'kilo-auto/free'; }
-const MODEL_LOGOS = Object.freeze({
-  openrouter: 'https://cdn.simpleicons.org/openrouter',
-  anthropic: 'https://cdn.simpleicons.org/anthropic/CC785C',
-  openai: 'https://cdn.simpleicons.org/openai/10A37F',
-  google: 'https://cdn.simpleicons.org/google/4285F4',
-  meta: 'https://cdn.simpleicons.org/meta/0866FF',
-  mistral: 'https://cdn.simpleicons.org/mistralai/FF7000',
-  qwen: 'https://cdn.simpleicons.org/qwen/6929C4',
-  deepseek: 'https://cdn.simpleicons.org/deepseek/4D6BFE',
-  xai: '',
-  microsoft: 'https://cdn.simpleicons.org/microsoft/00A4EF',
-  nvidia: 'https://cdn.simpleicons.org/nvidia/76B900',
-  local: '',
-  pollinations: '',
-  kilo: '',
-  llm7: '',
-  byok: '',
-  other: ''
-});
+const MODEL_LOGOS = {"openrouter": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%237c7cff%22/%3E%3Cpath%20d%3D%22M7%2012h10M12%207v10%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E", "anthropic": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20rx%3D%226%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%231a1a18%22/%3E%3Cpath%20d%3D%22M8%2016l3.2-8h1.6L16%2016h-1.7l-.7-1.8h-3.2L9.7%2016H8zm2.9-3.2h2.2L12%209.9l-1.1%202.9z%22%20fill%3D%22%23d4a574%22/%3E%3C/svg%3E", "openai": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%2310a37f%22/%3E%3Cpath%20d%3D%22M9%208.5a2.5%202.5%200%200%201%204.3-1.7l2.2%201.3a2.5%202.5%200%200%201%20.9%203.4l-2.2%203.8a2.5%202.5%200%200%201-3.4.9l-2.2-1.3A2.5%202.5%200%200%201%207.7%2011l2.2-3.8%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.3%22/%3E%3C/svg%3E", "google": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%23fff%22/%3E%3Cpath%20d%3D%22M12%2010.2v3.9h5.4c-.2%201.3-1.5%203.9-5.4%203.9-3.3%200-6-2.7-6-6s2.7-6%206-6c1.9%200%203.1.8%203.8%201.5l2.6-2.5C16.7%203.5%2014.6%202.6%2012%202.6%206.8%202.6%202.6%206.8%202.6%2012S6.8%2021.4%2012%2021.4c5.5%200%209.1-3.8%209.1-9.2%200-.6-.1-1.1-.2-1.6H12z%22%20fill%3D%22%234285F4%22/%3E%3C/svg%3E", "meta": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%230081FB%22/%3E%3Cpath%20d%3D%22M7%2014c0-2%201.2-5%203-5%201%200%201.6.8%202%201.6.4-.8%201-1.6%202-1.6%201.8%200%203%203%203%205%200%201.2-.5%202-1.5%202-1.2%200-2-1.2-3.5-3.8-1.5%202.6-2.3%203.8-3.5%203.8C7.5%2016%207%2015.2%207%2014z%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.2%22/%3E%3C/svg%3E", "mistral": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20rx%3D%226%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%231f1f1f%22/%3E%3Cpath%20d%3D%22M7%207h2v2H7zm4%200h2v2h-2zm4%200h2v2h-2zM9%209h2v2H9zm4%200h2v2h-2zM7%2011h2v2H7zm4%200h2v2h-2zm4%200h2v2h-2zM9%2013h2v2H9zm4%200h2v2h-2zM7%2015h2v2H7zm4%200h2v2h-2zm4%200h2v2h-2z%22%20fill%3D%22%23f97316%22/%3E%3C/svg%3E", "qwen": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%236d28d9%22/%3E%3Cpath%20d%3D%22M8%2012a4%204%200%201%201%207.2%202.4L17%2017%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E", "deepseek": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%234d6bfe%22/%3E%3Cpath%20d%3D%22M12%207c2.8%200%205%202.2%205%205s-2.2%205-5%205c-1.8%200-3.4-1-4.2-2.4.5.2%201%20.3%201.7.3%202.2%200%204-1.8%204-4%200-1.5-.8-2.9-2.1-3.6.2%200%20.4-.3.6-.3z%22%20fill%3D%22%23fff%22/%3E%3C/svg%3E", "xai": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20rx%3D%226%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23111%22/%3E%3Cpath%20d%3D%22M7%207l5%206-5%204V7zm10%200v10l-5-6%205-4z%22%20fill%3D%22%23fff%22/%3E%3C/svg%3E", "microsoft": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20rx%3D%225%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23f3f3f3%22/%3E%3Cpath%20d%3D%22M6%206h5v5H6z%22%20fill%3D%22%23f25022%22/%3E%3Cpath%20d%3D%22M13%206h5v5h-5z%22%20fill%3D%22%237fba00%22/%3E%3Cpath%20d%3D%22M6%2013h5v5H6z%22%20fill%3D%22%2300a4ef%22/%3E%3Cpath%20d%3D%22M13%2013h5v5h-5z%22%20fill%3D%22%23ffb900%22/%3E%3C/svg%3E", "nvidia": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20rx%3D%226%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%231a1a1a%22/%3E%3Cpath%20d%3D%22M7%2013c1.5-3%205-5%209-4-.5%201.7-2%203.8-4.8%204.7%202%20.2%203.8-.2%205.8-1.7-1.2%202.8-3.8%204.5-6.8%204.3C8%2016.1%206.8%2014.8%207%2013z%22%20fill%3D%22%2376B900%22/%3E%3C/svg%3E", "local": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20rx%3D%226%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23222%22/%3E%3Cpath%20d%3D%22M7%208h10v8H7z%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.5%22/%3E%3Cpath%20d%3D%22M9%2016v1.5h6V16%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.5%22/%3E%3C/svg%3E", "pollinations": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%23ff6b6b%22/%3E%3Cpath%20d%3D%22M12%207c2.5%200%204%202%204%204s-1.5%204-4%206c-2.5-2-4-4-4-6s1.5-4%204-4z%22%20fill%3D%22%23fff%22/%3E%3C/svg%3E", "kilo": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%23111827%22/%3E%3Cpath%20d%3D%22M8%207v10M16%207l-4%205%204%205M8%2012h4%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E", "llm7": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%237c3aed%22/%3E%3Cpath%20d%3D%22M13%206l-4%207h3l-1%205%204-7h-3z%22%20fill%3D%22%23fff%22/%3E%3C/svg%3E", "byok": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%23334155%22/%3E%3Cpath%20d%3D%22M9%2010V8a3%203%200%201%201%206%200v2M8%2010h8v7H8z%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.5%22/%3E%3C/svg%3E", "other": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%2364748b%22/%3E%3Cpath%20d%3D%22M8%2012h8M12%208v8%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.6%22/%3E%3C/svg%3E"};
 function modelBrand(id='') {
   const s = String(id).toLowerCase();
-  const n = (modelPickerById.get(id)?.name || '').toLowerCase();
+  const n = (MODELS.find(m=>m.id===id)?.name || '').toLowerCase();
   const hay = s + ' ' + n;
   if (s === AUTO_MODEL.id) return { name:'Auto', logo:MODEL_LOGOS.openrouter };
   if (s.startsWith('anthropic:') || s.startsWith('puter:') || hay.includes('claude')) return { name:'Anthropic', logo:MODEL_LOGOS.anthropic };
@@ -4798,209 +4712,114 @@ function modelCompany(m) {
   return b.name;
 }
 let activeModelCompany = null;
-let modelPickerGroups = new Map();
-let modelPickerSortedCompanies = [];
-let modelPickerById = new Map();
-let modelPickerCatalogSignature = '';
-let modelPickerQuery = '';
-let modelPickerLimit = 60;
-let modelPickerSearchTimer = 0;
-let modelPickerCompaniesMarkup = '';
-function refreshModelPickerIndex() {
-  const signature = MODELS.map(m => String(m.id) + '\u001f' + String(m.name || '')).join('\u001e');
-  if (signature === modelPickerCatalogSignature) return false;
-  modelPickerCatalogSignature = signature;
-  modelPickerById = new Map(MODELS.map(m => [m.id, m]));
-  modelPickerGroups = new Map();
-  for (const m of MODELS) {
-    const company = modelCompany(m);
-    if (!modelPickerGroups.has(company)) modelPickerGroups.set(company, []);
-    modelPickerGroups.get(company).push(m);
-  }
-  const order = ['Auto','OpenAI','Anthropic','Google','Meta','Mistral','Qwen','DeepSeek','xAI','Microsoft','NVIDIA','Pollinations','LLM7','Kilo','OpenRouter','Local models','BYOK','Other models'];
-  modelPickerSortedCompanies = [...modelPickerGroups.keys()].sort((a,b) => {
-    const ia = order.indexOf(a), ib = order.indexOf(b);
-    return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib) || a.localeCompare(b);
-  });
-  modelPickerCompaniesMarkup = '';
-  if (!modelPickerGroups.has(activeModelCompany)) {
-    const selected = modelPickerById.get(selectedModel()) || { id: selectedModel() };
-    activeModelCompany = modelCompany(selected) || modelPickerSortedCompanies[0] || 'Auto';
-  }
-  return true;
-}
-function modelLogoHTML(brand, extraClass = '') {
-  const initials = String(brand.name || '?').replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase() || '?';
-  const logo = brand.logo ? '<img src="' + esc(brand.logo) + '" alt="" aria-hidden="true" loading="lazy" decoding="async" onerror="this.hidden=true">' : '';
-  return '<span class="model-logo ' + extraClass + '" aria-hidden="true"><span class="model-logo-fallback">' + esc(initials) + '</span>' + logo + '</span>';
-}
 function syncModelBadge() {
   const id = selectedModel();
   const b = modelBrand(id);
   const badge = $('modelBadge');
   if (badge) {
-    if (b.logo) {
-      badge.src = b.logo;
-      badge.alt = '';
-      badge.title = b.name;
-      badge.onerror = () => { badge.style.display = 'none'; };
-      badge.style.display = '';
-    } else {
-      badge.removeAttribute('src');
-      badge.style.display = 'none';
-    }
+    badge.src = b.logo;
+    badge.alt = b.name;
+    badge.title = b.name;
+    badge.onerror = () => { badge.style.display = 'none'; };
+    badge.style.display = '';
   }
   const label = $('modelBtnLabel');
-  const cur = modelPickerById.get(id);
+  const cur = MODELS.find(m => m.id === id);
   if (label) label.textContent = cur ? (cur.name || 'Model') : 'Auto';
-}
-function modelPickerNote(m) {
-  if (m.id.startsWith('local:') || m.id.startsWith('webllm:')) return 'Local';
-  if (m.id.startsWith('puter:')) return 'Account';
-  if (m.id.startsWith('anthropic:')) return 'Key';
-  if (m.id.startsWith('byok:')) return 'BYOK';
-  return 'Free';
 }
 function renderModelMenu() {
   const companiesEl = $('modelCompanies');
   const listEl = $('modelList');
   if (!companiesEl || !listEl) return;
-  refreshModelPickerIndex();
-  if (!modelPickerGroups.has(activeModelCompany)) activeModelCompany = modelPickerSortedCompanies[0] || 'Auto';
-  const selectedId = selectedModel();
-  const search = modelPickerQuery.trim().toLowerCase();
-  const companyMarkup = modelPickerSortedCompanies.map(company => {
-    const models = modelPickerGroups.get(company) || [];
-    const first = models[0];
-    const brand = first ? modelBrand(first.id) : { name: company, logo: '' };
-    return '<button type="button" class="model-company-btn' + (company === activeModelCompany ? ' active' : '') +
-      '" data-company="' + esc(company) + '"' + (company === activeModelCompany ? ' aria-current="true"' : '') + '>' +
-      modelLogoHTML(brand) + '<span>' + esc(company) + '</span><small>' + models.length + '</small></button>';
+  const groups = new Map();
+  for (const m of MODELS) {
+    const g = modelCompany(m);
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(m);
+  }
+  const order = ['Auto','OpenAI','Anthropic','Google','Meta','Mistral','Qwen','DeepSeek','xAI','Microsoft','NVIDIA','Pollinations','LLM7','Kilo','OpenRouter','Local models','BYOK','Other models'];
+  const sorted = [...groups.keys()].sort((a,b)=>{ const ia=order.indexOf(a), ib=order.indexOf(b); return (ia===-1?999:ia)-(ib===-1?999:ib) || a.localeCompare(b); });
+  const sel = selectedModel();
+  const selectedCompany = modelCompany(MODELS.find(m => m.id === sel) || { id: sel }) || sorted[0] || 'Auto';
+  if (!activeModelCompany || !groups.has(activeModelCompany)) activeModelCompany = selectedCompany;
+  companiesEl.innerHTML = sorted.map(g => {
+    const first = groups.get(g)[0];
+    const logo = first ? modelBrand(first.id).logo : MODEL_LOGOS.other;
+    const count = groups.get(g).length;
+    return `<button type="button" class="model-company-btn${g===activeModelCompany?' active':''}" data-company="${esc(g)}"><img src="${logo}" alt="" aria-hidden="true"><span>${esc(g)}</span><small style="margin-left:auto;color:var(--muted)">${count}</small></button>`;
   }).join('');
-  if (companyMarkup !== modelPickerCompaniesMarkup) {
-    companiesEl.innerHTML = companyMarkup;
-    modelPickerCompaniesMarkup = companyMarkup;
-  }
-  let models;
-  if (search) {
-    models = modelPickerSortedCompanies.flatMap(company => modelPickerGroups.get(company) || [])
-      .filter(m => (String(m.name || '') + ' ' + String(m.id || '') + ' ' + modelCompany(m)).toLowerCase().includes(search));
-  } else {
-    models = modelPickerGroups.get(activeModelCompany) || [];
-  }
-  const shown = models.slice(0, modelPickerLimit);
-  const section = $('modelPickerSection');
-  const hint = $('modelPickerHint');
-  const count = $('modelPickerCount');
-  if (section) section.textContent = search ? 'Search results' : activeModelCompany || 'Models';
-  if (hint) hint.textContent = search ? 'Searching every provider and model ID.' : 'Choose a model to use in this chat.';
-  if (count) count.textContent = search ? models.length + ' found' : models.length + (models.length === 1 ? ' model' : ' models');
-  listEl.innerHTML = shown.length ? shown.map(m => {
-    const brand = modelBrand(m.id);
-    return '<button type="button" class="model-item' + (m.id === selectedId ? ' active' : '') +
-      '" data-model-id="' + esc(m.id) + '" role="option" aria-selected="' + (m.id === selectedId ? 'true' : 'false') + '">' +
-      modelLogoHTML(brand) +
-      '<span class="model-item-copy"><span class="model-item-name">' + esc(m.name || m.id) +
-      '</span><span class="model-item-id">' + esc(m.id) + '</span></span>' +
-      '<small class="model-item-note">' + esc(modelPickerNote(m)) + '</small></button>';
-  }).join('') : '<div class="model-empty">' + (search ? 'No models match that search.' : 'No models in this category.') + '</div>';
-  const more = $('modelPickerMore');
-  if (more) {
-    more.hidden = models.length <= modelPickerLimit;
-    more.textContent = 'Show ' + Math.min(60, models.length - modelPickerLimit) + ' more · ' + (models.length - modelPickerLimit) + ' remaining';
-  }
+  const items = groups.get(activeModelCompany) || [];
+  const selId = selectedModel();
+  listEl.innerHTML = items.length ? items.map(m => {
+    const b = modelBrand(m.id);
+    const note = m.id.startsWith('local:') || m.id.startsWith('webllm:') ? 'Local' : (m.id.startsWith('puter:') ? 'Anthropic account' : (m.id.startsWith('anthropic:') ? 'BYOK key' : (m.id.startsWith('byok:') ? 'BYOK' : 'Free')));
+    return `<button type="button" class="model-item${m.id===selId?' active':''}" data-model-id="${esc(m.id)}" role="option" aria-selected="${m.id===selId}">
+      <span style="display:flex;align-items:center;gap:8px;min-width:0"><img src="${b.logo}" alt="" aria-hidden="true" style="width:16px;height:16px;border-radius:4px;object-fit:contain;background:rgba(255,255,255,.08)"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.name)}</span></span>
+      <small>${esc(note)}</small>
+    </button>`;
+  }).join('') : '<div class="model-empty">No models in this category.</div>';
+
+  companiesEl.querySelectorAll('[data-company]').forEach(btn => btn.addEventListener('click', () => {
+    activeModelCompany = btn.dataset.company;
+    renderModelMenu();
+  }));
+  listEl.querySelectorAll('[data-model-id]').forEach(btn => btn.addEventListener('click', () => {
+    prefs.model = btn.dataset.modelId;
+    els.model.value = prefs.model;
+    persist();
+    syncModelBadge();
+    renderModelMenu();
+    closeModelMenu();
+  }));
 }
 function openModelMenu() {
-  const menu = $('modelMenu');
-  const btn = $('modelBtn');
+  const menu = $('modelMenu'); const btn = $('modelBtn');
   if (!menu) return;
-  refreshModelPickerIndex();
-  const selected = modelPickerById.get(selectedModel()) || { id: selectedModel() };
-  activeModelCompany = modelCompany(selected) || activeModelCompany;
-  modelPickerQuery = '';
-  modelPickerLimit = 60;
-  const search = $('modelPickerSearch');
-  if (search) search.value = '';
+  const sel = selectedModel();
+  activeModelCompany = modelCompany(MODELS.find(m => m.id === sel) || { id: sel }) || activeModelCompany;
   renderModelMenu();
-  if (!menu.open) {
-    if (typeof menu.showModal === 'function') menu.showModal();
-    else menu.setAttribute('open', '');
-  }
+  menu.hidden = false;
   btn?.setAttribute('aria-expanded', 'true');
-  requestAnimationFrame(() => search?.focus({ preventScroll: true }));
 }
 function closeModelMenu() {
-  const menu = $('modelMenu');
+  const menu = $('modelMenu'); const btn = $('modelBtn');
   if (!menu) return;
-  if (menu.open && typeof menu.close === 'function') menu.close();
-  else menu.removeAttribute('open');
-  $('modelBtn')?.setAttribute('aria-expanded', 'false');
+  menu.hidden = true;
+  btn?.setAttribute('aria-expanded', 'false');
 }
 function toggleModelMenu() {
   const menu = $('modelMenu');
-  if (!menu || !menu.open) openModelMenu(); else closeModelMenu();
+  if (!menu || menu.hidden) openModelMenu(); else closeModelMenu();
 }
 function buildModelSelect() {
-  const changed = refreshModelPickerIndex();
-  if (changed) {
-    els.model.innerHTML = modelPickerSortedCompanies.map(company => {
-      const opts = (modelPickerGroups.get(company) || []).map(m =>
-        '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>').join('');
-      return '<optgroup label="' + esc(company) + '">' + opts + '</optgroup>';
-    }).join('');
+  const groups = new Map();
+  for (const m of MODELS) {
+    const g = modelCompany(m);
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(m);
   }
+  const order = ['Auto','OpenAI','Anthropic','Google','Meta','Mistral','Qwen','DeepSeek','xAI','Microsoft','NVIDIA','Pollinations','LLM7','Kilo','OpenRouter','Local models','BYOK','Other models'];
+  const sorted = [...groups.keys()].sort((a,b)=>{ const ia=order.indexOf(a), ib=order.indexOf(b); return (ia===-1?999:ia)-(ib===-1?999:ib) || a.localeCompare(b); });
+  els.model.innerHTML = sorted.map(g => {
+    const opts = groups.get(g).map(m => '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>').join('');
+    return `<optgroup label="${esc(g)}">${opts}</optgroup>`;
+  }).join('');
   els.model.value = selectedModel();
   if (els.model.value !== selectedModel()) els.model.value = MODELS[0].id;
   syncModelBadge();
-  if ($('modelMenu')?.open) renderModelMenu();
+  renderModelMenu();
 }
-$('modelBtn')?.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); toggleModelMenu(); });
-$('modelPickerClose')?.addEventListener('click', closeModelMenu);
-$('modelMenu')?.addEventListener('cancel', e => { e.preventDefault(); closeModelMenu(); });
-$('modelMenu')?.addEventListener('click', e => { if (e.target === $('modelMenu')) closeModelMenu(); });
-$('modelCompanies')?.addEventListener('click', e => {
-  const btn = e.target.closest('[data-company]');
-  if (!btn) return;
-  activeModelCompany = btn.dataset.company;
-  modelPickerQuery = '';
-  modelPickerLimit = 60;
-  const search = $('modelPickerSearch');
-  if (search) search.value = '';
-  modelPickerCompaniesMarkup = '';
-  renderModelMenu();
-});
-$('modelList')?.addEventListener('click', e => {
-  const btn = e.target.closest('[data-model-id]');
-  if (!btn) return;
-  const id = btn.dataset.modelId;
-  if (!modelPickerById.has(id)) return;
-  prefs.model = id;
-  els.model.value = id;
-  persist();
-  syncModelBadge();
-  closeModelMenu();
-  $('modelBtn')?.focus({ preventScroll: true });
-});
-$('modelPickerSearch')?.addEventListener('input', e => {
-  modelPickerQuery = e.currentTarget.value;
-  modelPickerLimit = 60;
-  clearTimeout(modelPickerSearchTimer);
-  modelPickerSearchTimer = setTimeout(renderModelMenu, 70);
-});
-$('modelPickerMore')?.addEventListener('click', () => {
-  modelPickerLimit += 60;
-  renderModelMenu();
-});
-document.addEventListener('click', e => {
+$('modelBtn')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); toggleModelMenu(); });
+document.addEventListener('click', (e) => {
   const wrap = $('modelWrap');
   if (wrap && !wrap.contains(e.target)) closeModelMenu();
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModelMenu(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModelMenu(); });
 els.model.addEventListener('change', () => {
   prefs.model = els.model.value;
   persist();
   syncModelBadge();
-  if ($('modelMenu')?.open) renderModelMenu();
+  renderModelMenu();
 });
 
 /* ============================ THEME & APPEARANCE ============================ */
