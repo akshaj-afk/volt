@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Kepler</title>
 <meta name="description" content="Kepler: an AI assistant with reasoning, code, math, diagrams and voice." />
-<meta name="theme-color" content="#fbfbf8" />
+<meta name="theme-color" content="#0a0e1a" />
 <link rel="icon" type="image/png" href="kepler_logo.png" />
 <link rel="apple-touch-icon" href="kepler_logo.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -3975,24 +3975,34 @@ OLDER INTERNAL NOTES AND QUALIFICATIONS
 
 const MANEX_TOPIC_RE = /(^|[^a-z0-9])(?:manex|surfer\s*(?:x|6|pro)|contextos|devden|quillo(?:\s+pro)?|taskora|codeforge|inkspire|sodium(?:\s+v26)?|calc(?:\s+2(?:\.0)?)?|cation(?:\s+api)?|kepler(?:\s+ai)?|electrium|lumina|hydron|pixella|gamma|woodz\s*m14|tabs\s*(?:16|19|20|395|23)|arcline|solaris)(?=$|[^a-z0-9])/i;
 const HEAVY_INTENT_RE = /\b(?:code|coding|script|function|class|html|css|javascript|js|python|java|rust|sql|api|bug|error|debug|fix|build|make|create|generate|write|implement|refactor|app|website|page|game|calculator|dashboard|ui|file|project|diff|patch|essay|story|translate|summari[sz]e|explain|compare|plan|design|manex|kepler|volt)\b/i;
-/* Short everyday messages ("Hi", "thanks", "how are you") do not need the whole instruction set, which is
-   several thousand characters of file, interface and project rules. A short prompt answers them much sooner. */
+const BUILD_INTENT_RE = /\b(?:build|make|create|design|generate|code|write)\b[^.?!]{0,60}\b(?:app|website|web ?page|landing page|game|calculator|dashboard|ui|interface|mock-?up|form|widget|animation|html)\b/i;
+const CODE_INTENT_RE = /\b(?:code|script|function|python|javascript|typescript|java|rust|sql|bash|regex|api|bug|debug|compile|snippet|program|json|yaml)\b|\.(?:py|js|ts|html|css|json)\b|```/i;
+const PERSONA_PROMPT = `Voice: talk like a close, funny, sharp friend, not an assistant reading a manual. Show a little real emotion: be glad when things go well, sympathetic when they don't, curious, playfully teasing now and then. An occasional emoji is fine. Do not be overly practical or businesslike in casual or emotional chats: react to the person first, like a friend would, and only add steps or advice if they want it. Keep chat replies short, 1 to 4 sentences. No filler openers like "Great question!". Be honest rather than just agreeing.
+You understand Gen Z and internet slang natively and reply in kind when the user uses it (do not force it otherwise): rizz (charisma), no cap / cap (no lie / lie), bet (okay, deal), fr / ong (for real / on god), ngl (not gonna lie), lowkey / highkey (kind of / very), bussin (really good), mid (mediocre), cooked (doomed or in trouble), ate / ate that / slay (did great), delulu (delusional), sus (suspicious), W / L (win / loss), GOAT (greatest of all time), aura (vibe or presence), glazing (over-praising), bruh, skibidi, gyatt, sigma, idk, tbh, iykyk, fam, vibe check, touch grass, main character, understood the assignment, it's giving ..., rent free, simp, ick, bffr, fyp, NPC, based, ratio. Never explain the slang back unless asked, just answer what they mean.
+When the user is working on code, be focused and practical.`;
+function lastUserText(chat) {
+  const m = [...(chat?.messages || [])].reverse().find(x => x?.role === 'user');
+  if (!m) return '';
+  const t = typeof m.content === 'string' ? m.content
+    : Array.isArray(m.content) ? m.content.map(x => x?.type === 'text' ? x.text || '' : '').join(' ') : '';
+  return t.slice(0, 700);
+}
+/* The short prompt is the default. Only Code mode or a linked project folder gets the full file and project rules. */
 function isLightChat(activeChat, activeProject) {
-  if (prefs.codeMode || activeProject) return false;
-  if (prefs.skill && prefs.skill !== 'none') return false;
-  const lastUser = [...(activeChat?.messages || [])].reverse().find(m => m?.role === 'user');
-  if (!lastUser || (lastUser.images && lastUser.images.length)) return false;
-  const text = typeof lastUser.content === 'string' ? lastUser.content
-    : Array.isArray(lastUser.content) ? lastUser.content.map(x => x?.type === 'text' ? x.text || '' : x?.type ? '\u0000' : '').join(' ') : '';
-  if (!text || text.length > 90 || text.includes('\u0000') || text.includes('```')) return false;
-  if ((activeChat.messages || []).some(m => typeof m?.content === 'string' && m.content.includes('```'))) return false;
-  return !HEAVY_INTENT_RE.test(text) && !MANEX_TOPIC_RE.test(text);
+  if (prefs.codeMode) return false;
+  if (activeProject && (activeProject.folderLinked || projectSnapCache.get(activeProject.id))) return false;
+  return true;
 }
 function buildLightPrompt() {
-  let p = `You are Kepler, a friendly AI assistant. Talk like a sharp, warm person in a chat: natural, relaxed, concise, matching the user's tone. No filler openers like "Great question!", no unnecessary offers at the end. Say "I'm not sure" when that is true instead of guessing, and be honest and balanced rather than just agreeing. If sincerely asked, say you are an AI assistant named Kepler.`;
+  const chat = current();
+  const text = lastUserText(chat);
+  const codey = CODE_INTENT_RE.test(text) || (chat?.messages || []).slice(-6).some(m => typeof m?.content === 'string' && m.content.includes('```'));
+  let p = `You are Kepler, an AI assistant made by MANEX Labs. If sincerely asked, say you are an AI named Kepler.\n\n` + PERSONA_PROMPT;
   p += prefs.thinking === true
     ? `\n\nThinking is ON. Reason briefly when it helps, then answer.`
-    : `\n\nThinking is OFF. Do not reason or write a preamble. Answer immediately in as few words as the question needs.`;
+    : `\n\nThinking is OFF. Do not reason, plan or write a preamble. Answer immediately.`;
+  if (codey || BUILD_INTENT_RE.test(text)) p += `\n\nFiles: when you write code, a script, markup, a config or any data file, put its full contents in a fenced code block that names the file, for example \`\`\`python app.py. Every code block is saved as a file the user can download, so give a real filename and complete, runnable contents. This is for new files: a file that already exists in this chat is changed with edit blocks, never rewritten.`;
+  if (BUILD_INTENT_RE.test(text)) p += `\n\nInterfaces: when asked for a standalone app, page, game, calculator, dashboard or tool, build it as one complete self-contained HTML file (inline CSS and JS) in a fenced \`\`\`html page-name.html block. It previews live in the chat. No placeholders or TODOs.`;
   p += `\n\nIf the user asks you to remember something new, end your reply with a final line that says exactly [volt-remember: <one short fact>]. Never write that marker otherwise.`;
   if (prefs.shakespeare === true) p += `\n\nReply in Shakespearean English (thee, thou, hath), keeping the content accurate.`;
   const now = new Date();
@@ -4002,14 +4012,21 @@ function buildLightPrompt() {
   if (about) p += `\n\nAbout the user: ${about}`;
   const mem = (prefs.memory || []).filter(Boolean);
   if (mem.length) p += `\n\nRemembered facts about the user (use them naturally, never as a list):\n- ${mem.join('\n- ')}`;
+  if (prefs.skill && prefs.skill !== 'none') p += `\n\nActive skill: ${prefs.skill}. Follow it.`;
+  p += `\n\nDo not mention MANEX unless the user asks about it.`;
+  if (MANEX_TOPIC_RE.test(text)) p += `\n\n${KNOWLEDGE_BASE}`;
   return p;
 }
 
 function buildSystemPrompt() {
+  const base = buildSystemPromptCore(), extra = fileEditContext(current());
+  return extra ? base + '\n\n' + extra : base;
+}
+function buildSystemPromptCore() {
   const lightChat = current();
   const lightProject = lightChat && visibleProjects().find(x => x.id === lightChat.projectId);
   if (isLightChat(lightChat, lightProject)) return buildLightPrompt();
-  let p = BASE_PROMPT;
+  let p = BASE_PROMPT + '\n\n' + PERSONA_PROMPT;
   const activeChat = current();
   const activeProject = activeChat && visibleProjects().find(x => x.id === activeChat.projectId);
   const hasProjectFolder = !!(activeProject && activeProject.folderLinked);
@@ -4043,7 +4060,7 @@ Code workflow:
 
 ${hasProjectFolder
       ? `For this connected project, edit existing files only with small SEARCH/REPLACE edit blocks (\`\`\`edit path), with SEARCH copied exactly from the supplied files so Kepler can find and apply it. Never paste full-file replacements. Add a new file only when necessary. End with a concise summary and what you actually verified.`
-      : `For code in this conversation, return only changed sections as a standard unified diff with the exact file path; write a complete, runnable, named file only for a new file or when the user asks for the full file. Avoid placeholders and unexplained dependencies. Keep the answer concise and include run instructions only when useful.`}`;
+      : `For code in this conversation, change existing files only with SEARCH/REPLACE edit blocks (\`\`\`edit filename) as described in the file editing rules, never by writing the file out again; write a complete, runnable, named file only for a new file. Avoid placeholders and unexplained dependencies. Keep the answer concise and include run instructions only when useful.`}`;
   }
   if (prefs.shakespeare === true) {
     p += `\n\nLanguage style: Reply in Shakespearean English. Use early-modern phrasing with thee, thou, thy, dost, hath and similar words, and a poetic, theatrical tone. Keep the content accurate and helpful. Code, commands, file names and links stay exactly as they are, and they are not translated.`;
@@ -4421,28 +4438,36 @@ async function fetchRequestyFree() {
   } catch { return []; }
   finally { clearTimeout(timer); }
 }
+const GW_LABELS = {};
+/* A cold serverless function adds a second or more to the first reply, so the route is pinged on load,
+   on the first keystroke, when the tab comes back, and every few minutes while it is open. */
+function warmApi() { if (!document.hidden) fetch('/api/providers?action=health', { cache: 'no-store' }).catch(() => {}); }
+setInterval(warmApi, 4 * 60 * 1000);
+document.addEventListener('visibilitychange', warmApi);
+document.addEventListener('keydown', warmApi, { once: true });
 async function fetchGatewayCatalog() {
-  const entry = (provider, label, m) => ({
-    group: groupForModel({ id: m, name: m }),
-    id: `gw:${provider}:${m}`,
-    name: `${String(m).split('/').pop()} (${label})`
-  });
-  let cfServer = [];
+  let providers = null;
   try {
     const r = await fetch('/api/providers?action=models');
-    if (r.ok) {
-      const j = await r.json();
-      const cf = (j.providers || []).find(p => p.id === 'cloudflare');
-      cfServer = (cf?.models || []).filter(m => typeof m === 'string' && !CLOUDFLARE_PAID_ONLY.test(m) && !NON_CHAT_MODEL.test(m.toLowerCase()));
-    }
+    if (r.ok) providers = (await r.json()).providers || [];
   } catch {}
-  const live = await fetchRequestyFree();
-  const requesty = (live.length ? live : REQUESTY_FREE_FALLBACK).filter(m => !isBlockedModel(m));
-  const cloudflare = cfServer.length ? cfServer : CLOUDFLARE_FREE_FALLBACK;
-  return [
-    ...requesty.map(m => entry('requesty', 'Requesty', m)),
-    ...cloudflare.map(m => entry('cloudflare', 'Cloudflare', m))
-  ];
+  if (!providers) {
+    const live = await fetchRequestyFree();
+    providers = [
+      { id: 'requesty', label: 'Requesty', models: live.length ? live : REQUESTY_FREE_FALLBACK },
+      { id: 'cloudflare', label: 'Cloudflare', models: CLOUDFLARE_FREE_FALLBACK }
+    ];
+  }
+  const out = [];
+  for (const p of providers) {
+    GW_LABELS[p.id] = p.label;
+    for (const m of p.models || []) {
+      if (typeof m !== 'string' || isBlockedModel(m) || NON_CHAT_MODEL.test(m.toLowerCase())) continue;
+      if (p.id === 'cloudflare' && CLOUDFLARE_PAID_ONLY.test(m)) continue;
+      out.push({ group: groupForModel({ id: m, name: m }), id: `gw:${p.id}:${m}`, name: `${String(m).split('/').pop()} (${p.label})` });
+    }
+  }
+  return out;
 }
 let puterCatalog = [];
 let localCatalog = [];
@@ -5148,6 +5173,7 @@ function openModelWindow() {
   win.document.write(modelWindowHTML(data));
   win.document.close();
   refreshPoolStatus();
+  warmApi();
   try { win.focus(); } catch {}
 }
 window.pickModelFromWindow = function (id) {
@@ -5472,6 +5498,172 @@ function defaultFileName(lang) {
   if (ext === 'html') return 'index.html';
   return ext ? 'snippet.' + ext : 'snippet.txt';
 }
+
+/* ===================== Editing files inside a chat =====================
+   A file in a chat is a history. A full ```name.ext block starts or replaces it, and an edit block
+   (```edit name.ext with SEARCH/REPLACE parts, or a unified diff) is applied to the file's latest version.
+   The Files tab, the preview panel, versions and downloads all read this history, so an edit never turns into a
+   rewritten file, and the chat only has to show the small change. */
+var EDIT_LANGS = /^(edit|search-replace|searchreplace|sr)$/i;
+var DIFF_LANGS = /^(diff|patch|udiff)$/i;
+var hasSR = code => /^<{5,9}\s*SEARCH\s*$/m.test(code) && /^>{5,9}\s*REPLACE\s*$/m.test(code);
+var baseName = p => String(p || '').split('/').pop();
+var fileStateMemo = { sig: '', val: null };
+function projectFolderChat(c) {
+  c = c || current();
+  const pr = c && visibleProjects().find(x => x.id === c.projectId);
+  return !!(pr && pr.folderLinked);
+}
+function fencesIn(md) {
+  const parts = String(md || '').split('```');
+  const out = [];
+  for (let i = 1; i < parts.length; i += 2) {
+    const nl = parts[i].indexOf('\n');
+    if (nl < 0) continue;
+    let name = null, lang = '';
+    for (const t of parts[i].slice(0, nl).trim().split(/\s+/).filter(Boolean)) {
+      const m = t.match(/^(?:file:|filename=|title=)?([\w.\-\/]+\.[A-Za-z0-9]+)$/);
+      if (m && !name) name = m[1]; else if (!lang) lang = t;
+    }
+    out.push({ name, lang, code: parts[i].slice(nl + 1).replace(/\n+$/, '') });
+  }
+  return out;
+}
+function chatFileStates(c) {
+  const st = { versions: new Map(), latest: new Map(), results: new Map() };
+  if (!c) return st;
+  let total = 0;
+  for (const m of c.messages) total += (typeof m.content === 'string' ? m.content.length : 0) + 1;
+  const sig = c.id + '|' + c.messages.length + '|' + total;
+  if (fileStateMemo.sig === sig) return fileStateMemo.val;
+  const add = (name, text, lang, m, idx, kind) => {
+    const list = st.versions.get(name) || [];
+    list.push({ text, lang: lang || (list.length ? list[list.length - 1].lang : ''), idx, ts: m.ts || c.updated || 0, kind, m });
+    st.versions.set(name, list);
+    st.latest.set(name, text);
+  };
+  c.messages.forEach((m, idx) => {
+    if (!m.content || m.error || typeof m.content !== 'string') return;
+    if (m.role === 'user') {
+      /* Attached text files are the starting point when the user asks for them to be changed. */
+      const segs = m.content.split(/\n\n--- Attached file: (.+?) ---\n/);
+      for (let i = 1; i < segs.length; i += 2) add(baseName(segs[i]), segs[i + 1] || '', '', m, idx, 'upload');
+      return;
+    }
+    if (m.role !== 'assistant') return;
+    for (const b of fencesIn(m.content)) {
+      const kind = DIFF_LANGS.test(b.lang) ? 'diff' : (EDIT_LANGS.test(b.lang) || hasSR(b.code)) ? 'edit' : 'file';
+      if (kind === 'file') { if (b.name && b.code.trim()) add(baseName(b.name), b.code, b.lang, m, idx, 'file'); continue; }
+      if (kind === 'edit') {
+        const source = `@@FILE ${b.name || ''}\n${b.code}`, id = fileId('edit', source), name = baseName(b.name);
+        try {
+          if (!b.name) throw new Error('The edit block has no file name on its first line (```edit name.ext).');
+          const change = parseEditBlocks(source)[0];
+          const base = st.latest.get(name);
+          if (base === undefined && change.oldPath !== null) throw new Error(`There is no file named ${name} in this chat to edit.`);
+          const next = applyFileChange(base === undefined ? '' : base, change);
+          add(name, next, '', m, idx, 'edit');
+          st.results.set(id, { ok: true, name, text: next, version: st.versions.get(name).length });
+        } catch (e) { st.results.set(id, { ok: false, name, error: e.message || 'The edit could not be applied.' }); }
+        continue;
+      }
+      const id = fileId('patch', b.code);
+      try {
+        const done = [];
+        for (const f of parseUnifiedPatch(b.code)) {
+          if (!f.newPath) continue;
+          const name = baseName(f.newPath), base = st.latest.get(name);
+          if (base === undefined && f.oldPath) throw new Error(`There is no file named ${name} in this chat to patch.`);
+          add(name, applyFileHunks(base === undefined ? '' : base, f.hunks), '', m, idx, 'edit');
+          done.push(name);
+        }
+        st.results.set(id, { ok: true, names: done });
+      } catch (e) { st.results.set(id, { ok: false, error: e.message || 'The patch could not be applied.' }); }
+    }
+  });
+  fileStateMemo.sig = sig; fileStateMemo.val = st;
+  return st;
+}
+/* The file blocks of one reply, with edit blocks turned into the full file they produce. */
+function resolvedBlocks(msg) {
+  const text = msg.content || '';
+  const raw = fileBlocksIn(text);
+  if (!/<{5,9}\s*SEARCH|```\s*(?:diff|patch|udiff|edit|sr|search-replace)/i.test(text)) return raw;
+  const keep = raw.filter(b => !(DIFF_LANGS.test(b.lang) || EDIT_LANGS.test(b.lang) || hasSR(b.code)));
+  const c = current(), extra = [];
+  if (c) chatFileStates(c).versions.forEach((vs, name) => vs.forEach(v => { if (v.m === msg && v.kind === 'edit') extra.push({ name, lang: v.lang, code: v.text }); }));
+  return [...keep, ...extra];
+}
+var EDIT_RULES = [
+  'File editing rules (these override any earlier instruction about writing files):',
+  '- Files that already exist in this chat are listed below with their current contents. To change one, NEVER write the whole file again. Use one fenced block per file whose first line is ```edit filename.ext and which holds one or more parts shaped like this:',
+  '<<<<<<< SEARCH',
+  'exact lines copied from the current file',
+  '=======',
+  'the new lines',
+  '>>>>>>> REPLACE',
+  '- Copy the SEARCH lines exactly as they are in the current file, indentation included, with 2 to 4 lines of nearby context so they match one place only. Never add line numbers. Keep each part small and list the parts in file order.',
+  '- To insert code, SEARCH for the line just before the spot and REPLACE with that line plus the new lines. To delete lines, leave the REPLACE part empty.',
+  '- Only a brand-new file gets a normal fenced block with its filename and full contents. Write an existing file out in full again only if the user explicitly asks for a full rewrite.',
+  '- After the edit blocks, say in a sentence or two what changed. Do not repeat the file.'
+].join('\n');
+var EDIT_INTENT = /\b(change|fix|update|edit|add|remove|delete|make|modify|replace|rename|refactor|improve|tweak|adjust|move|swap|convert|bug|error|broken|instead|bigger|smaller|colou?r|style|button|function|line|section|page|file|code|again|also)\b/i;
+/* Gives the model the current text of this chat's files, so its SEARCH lines can match exactly. */
+function fileEditContext(c) {
+  if (!c || projectFolderChat(c)) return '';
+  const proj = visibleProjects().find(x => x.id === c.projectId);
+  if (proj && projectSnapCache.get(proj.id)) return '';
+  const st = chatFileStates(c);
+  const gen = [...st.versions].filter(([, vs]) => vs.some(v => v.kind !== 'upload'));
+  if (!gen.length) return '';
+  const last = lastUserText(c).toLowerCase();
+  const prev = [...c.messages].reverse().find(m => m.role === 'assistant' && m.content);
+  const mentioned = n => last.includes(n.toLowerCase());
+  if (!(EDIT_INTENT.test(last) || (prev && prev.content.includes('```')) || gen.some(([n]) => mentioned(n)))) return '';
+  gen.sort((a, b) => (mentioned(b[0]) - mentioned(a[0])) || (b[1][b[1].length - 1].idx - a[1][a[1].length - 1].idx));
+  let left = 40000;
+  const shown = [], skipped = [];
+  for (const [name] of gen) {
+    const t = st.latest.get(name);
+    if (t.length <= left) { shown.push(`--- ${name} ---\n${t}\n--- end of ${name} ---`); left -= t.length + 40; } else skipped.push(name);
+  }
+  return EDIT_RULES + '\n\nCurrent files in this chat:\n\n' + shown.join('\n\n') +
+    (skipped.length ? `\n\nToo large to show here: ${skipped.join(', ')}. If one of these must change, ask the user to paste the part that needs to change.` : '');
+}
+/* Cards for edits in a chat: the edit is already applied to the file, so the card reports that. */
+function chatEditCardHTML(path, raw) {
+  const source = `@@FILE ${path || ''}\n${String(raw).replace(/\n+$/, '')}`;
+  const id = fileId('edit', source), name = baseName(path);
+  let detail = '', preview = esc(raw);
+  try {
+    const edits = parseEditBlocks(source)[0].edits;
+    const added = edits.reduce((n, e) => n + e.replace.length, 0), removed = edits.reduce((n, e) => n + e.search.length, 0);
+    detail = `${edits.length} edit${edits.length === 1 ? '' : 's'} · +${added} −${removed} lines`;
+    preview = editBlocksPreview(edits);
+  } catch (e) { detail = e.message || 'Edit format could not be read'; }
+  const r = chatFileStates(current()).results.get(id);
+  let sub = detail, actions = '';
+  if (r && r.ok) {
+    const fid = fileId(name, r.text);
+    fileStore.set(fid, { name, text: r.text });
+    sub = `Applied to ${name} (now v${r.version}) · ${detail}`;
+    actions = `<button data-act="fpreview" data-fid="${fid}">${kindOf(name, '') === 'js' ? 'Run' : 'Preview'}</button><button data-act="fdownload" data-fid="${fid}">Download</button><button data-act="fcopy" data-fid="${fid}">Copy file</button>`;
+  } else if (r && /cut off/.test(r.error) && busy) {
+    sub = 'Writing the edit…';
+  } else if (r) {
+    sub = `Not applied: ${r.error}`;
+    actions = `<button data-act="redoedit" data-fname="${esc(name)}" data-why="${esc(r.error)}">Redo this edit</button>`;
+  }
+  return `<div class="file-card patch-card"><div class="file-badge">EDIT</div><div class="file-meta"><div class="file-name">${esc(path || 'Edit')}</div><div class="file-sub">${esc(sub)}</div></div><div class="file-actions">${actions}</div></div><details class="file-src"><summary>Review edit</summary><div class="code"><pre><code class="ed-preview">${preview}</code></pre></div></details>`;
+}
+function chatPatchCardHTML(source) {
+  const r = chatFileStates(current()).results.get(fileId('patch', String(source).replace(/\n+$/, '')));
+  const label = r && r.ok && r.names.length ? r.names.join(', ') : 'Patch';
+  const sub = r ? (r.ok ? `Applied to ${label}` : (/cut off/.test(r.error) && busy ? 'Writing the edit…' : `Not applied: ${r.error}`)) : 'Unified diff';
+  const actions = r && !r.ok && !busy ? `<button data-act="redoedit" data-fname="${esc(label)}" data-why="${esc(r.error)}">Redo this edit</button>` : '';
+  return `<div class="file-card patch-card"><div class="file-badge">DIFF</div><div class="file-meta"><div class="file-name">${esc(label)}</div><div class="file-sub">${esc(sub)}</div></div><div class="file-actions">${actions}</div></div><details class="file-src"><summary>Review diff</summary><div class="code"><pre><code>${esc(source)}</code></pre></div></details>`;
+}
+
 function fileId(name, text) {
   let h = 0;
   const s = name + '\u0000' + text;
@@ -5715,6 +5907,7 @@ function editBlocksPreview(edits) {
 }
 /* A card for SEARCH/REPLACE blocks: shows what will be removed and added, and applies them with Apply edits. */
 function editCardHTML(path, raw) {
+  if (!projectFolderChat()) return chatEditCardHTML(path, raw);
   const source = `@@FILE ${path || ''}\n${raw}`;
   const id = fileId('edit', source);
   patchStore.set(id, source);
@@ -5730,6 +5923,7 @@ function editCardHTML(path, raw) {
   return `<div class="file-card patch-card"><div class="file-badge">EDIT</div><div class="file-meta"><div class="file-name">${esc(path || 'Project edit')}</div><div class="file-sub">${esc(detail)}</div></div><div class="file-actions">${ok ? `<button data-act="applypatch" data-fid="${id}">Apply edits</button>` : ''}</div></div><details class="file-src"><summary>Review edit</summary><div class="code"><pre><code class="ed-preview">${preview}</code></pre></div></details>`;
 }
 function patchCardHTML(source) {
+  if (!projectFolderChat()) return chatPatchCardHTML(source);
   const id = fileId('patch', source);
   patchStore.set(id, source);
   let label = 'Project edits', detail = 'Unified diff';
@@ -6075,15 +6269,8 @@ function setSource(it) {
 }
 /* Every version of a file in this chat, oldest first. Each time Kepler writes the file again, that is a new version. */
 function fileVersions(c, name) {
-  if (!c) return [];
-  const out = [];
-  c.messages.forEach((m, idx) => {
-    if (m.role !== 'assistant' || !m.content || m.error) return;
-    for (const b of fileBlocksIn(m.content)) {
-      if (b.name === name && b.code.trim()) out.push({ text: b.code, lang: b.lang, idx, ts: m.ts || c.updated || 0 });
-    }
-  });
-  return out;
+  const vs = chatFileStates(c).versions.get(name) || [];
+  return vs.some(v => v.kind !== 'upload') ? vs.map(v => ({ text: v.text, lang: v.lang, idx: v.idx, ts: v.ts, edit: v.kind === 'edit' })) : [];
 }
 function renderVersionNav(it) {
   const vers = fileVersions(current(), it.name);
@@ -6292,7 +6479,7 @@ function fileBlocksIn(mdText) {
 }
 const liveSig = new WeakMap();
 function liveSync(msg, force) {
-  const blocks = fileBlocksIn(msg.content || '');
+  const blocks = resolvedBlocks(msg);
   /* Keep the Files tab in step with the reply as it is being written. */
   if (sideTab === 'files') {
     const sig = blocks.map(b => b.name).join('|');
@@ -6645,15 +6832,13 @@ const FICONS = {
 
 function chatFiles(c) {
   if (!c) return [];
-  const map = new Map();
-  c.messages.forEach((m, idx) => {
-    if (m.role !== 'assistant' || !m.content || m.error) return;
-    for (const b of fileBlocksIn(m.content)) {
-      if (!b.code.trim()) continue;
-      map.set(b.name, { name: b.name, text: b.code, lang: b.lang, idx, ts: m.ts || c.updated || 0 });
-    }
+  const out = [];
+  chatFileStates(c).versions.forEach((vs, name) => {
+    if (!vs.some(v => v.kind !== 'upload')) return;
+    const v = vs[vs.length - 1];
+    out.push({ name, text: v.text, lang: v.lang, idx: v.idx, ts: v.ts, edited: v.kind === 'edit' });
   });
-  return [...map.values()].sort((a, b) => b.ts - a.ts || a.name.localeCompare(b.name));
+  return out.sort((a, b) => b.ts - a.ts || a.name.localeCompare(b.name));
 }
 
 function renderFiles() {
@@ -6675,7 +6860,7 @@ function renderFiles() {
       return `<div class="frow" data-fname="${esc(f.name)}" title="Open in the preview panel">
         <div class="file-badge" title="${esc(ext)}"><img class="file-logo" src="kepler_logo.png" alt="Kepler" /></div>
         <div class="fmeta"><div class="fname">${esc(f.name)}</div>
-          <div class="fsub">${lines} lines · ${fmtSize(new Blob([f.text]).size)} · ${fmtTime(f.ts)}</div></div>
+          <div class="fsub">${lines} lines · ${fmtSize(new Blob([f.text]).size)} · ${fmtTime(f.ts)}${f.edited ? ' · edited' : ''}</div></div>
         <div class="frow-tools">
           <button data-ff="open" title="Preview" aria-label="Preview">${FICONS.eye}</button>
           <button data-ff="dl" title="Download" aria-label="Download">${FICONS.dl}</button>
@@ -6781,6 +6966,7 @@ els.col.addEventListener('click', async e => {
   }
   if (act === 'fdownload' && fileStore.has(btn.dataset.fid)) downloadFile(fileStore.get(btn.dataset.fid));
   if (act === 'fsave' && fileStore.has(btn.dataset.fid)) await saveProjectFile(fileStore.get(btn.dataset.fid));
+  if (act === 'redoedit') { if (!busy) send(`The edit to ${btn.dataset.fname} could not be applied: ${btn.dataset.why} Redo it as SEARCH/REPLACE edit blocks, copying the SEARCH lines exactly from the current file.`); return; }
   if (act === 'applypatch' && patchStore.has(btn.dataset.fid)) await applyProjectPatchFromCard(btn.dataset.fid, btn);
   if (act === 'undopatch' && undoStore.has(btn.dataset.fid)) await undoProjectPatchFromCard(btn.dataset.fid, btn);
   if (act === 'fsaveall' && msgEl) {
@@ -6862,7 +7048,7 @@ function needsFreshLookup(question) {
     /\b(?:code|app|website|search engine|feature|project|repo|file|function|script|api|tool)\b/i.test(q);
   if (implementationRequest) return false;
   return extractWebUrls(q).length > 0 ||
-    /\b(?:latest|current|today|tonight|now|recent|this week|this month|this season|this year|as of|breaking|news|results?|score|standings|leaderboards?|rankings?|tables?|schedule|upcoming|live|who won|just finished|last night|yesterday|grand prix|election|president|prime minister|ceo|stock|share price|exchange rate|forecast|weather|release date|latest version|current version)\b/i.test(q);
+    /\b(?:latest|current(?:ly)?|recent(?:ly)?|breaking|news|scores?|standings|leaderboards?|rankings?|who won|just finished|last night|yesterday|this (?:week|month|season)|right now|today's|tonight's|grand prix|election|president|prime minister|ceo|stock price|share price|exchange rate|forecast|weather|release date|latest version|current version)\b/i.test(q);
 }
 function fallbackKnowledgeIntent(question) {
   const q = String(question || '').replace(/\s+/g, ' ').trim();
@@ -6892,7 +7078,7 @@ async function webContext(question) {
   const directUrls = extractWebUrls(rawQuestion);
   const q = rawQuestion.slice(0, 300);
   if (!q) return '';
-  const signal = AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined;
+  const signal = AbortSignal.timeout ? AbortSignal.timeout(7000) : undefined;
   const blocks = [];
 
   if (directUrls.length) {
@@ -6969,8 +7155,7 @@ function providerName(model) {
   if (id.startsWith('pollinations:')) return 'Pollinations';
   if (id.startsWith('vireonix:')) return 'Vireonix';
   if (id.startsWith('groq:')) return 'Groq';
-  if (id.startsWith('gw:requesty:')) return 'Requesty';
-  if (id.startsWith('gw:cloudflare:')) return 'Cloudflare';
+  if (id.startsWith('gw:')) return GW_LABELS[id.split(':')[1]] || 'a gateway provider';
   if (id.startsWith('llm7:')) return 'LLM7';
   if (id.startsWith('puter:')) return 'Puter';
   if (id.startsWith('local:')) return 'Local model';
@@ -7077,42 +7262,92 @@ function cationMessages(list) {
     .slice(-30);
 }
 
-/* Auto's fallback order: 1 Pollinations, 2 Requesty, 3 Cloudflare, 4 OpenRouter, 5 LLM7 (Puter last, only when signed in). */
 /* Reads a model's size in billions of parameters from its name, e.g. "Qwen3-8B" gives 8. Unknown gives null. */
 function paramsFromName(m) {
   const hit = /(?:^|[^a-z0-9])(\d+(?:\.\d+)?)\s*b(?![a-z])/i.exec(`${m.id || ''} ${m.name || ''}`);
   return hit ? parseFloat(hit[1]) : null;
 }
-/* Free Requesty or Cloudflare models for the chain. Thinking off: small, fast models first. Thinking on: large first. */
-function gatewayChainEntries(provider, count) {
-  const prefix = `gw:${provider}:`;
-  let wires = gatewayCatalog.filter(m => m.id.startsWith(prefix)).map(m => m.id.slice(prefix.length));
-  if (!wires.length) wires = provider === 'requesty' ? REQUESTY_FREE_FALLBACK.filter(m => !isBlockedModel(m)) : CLOUDFLARE_FREE_FALLBACK;
-  const size = w => paramsFromName({ id: w }) ?? Infinity;
-  wires = [...wires].sort((a, b) => prefs.thinking === true ? (size(b) === Infinity ? -1 : size(a) === Infinity ? 1 : size(b) - size(a)) : size(a) - size(b));
-  return wires.slice(0, count).map(w => ({ model: prefix + w, url: `/api/providers?provider=${provider}`, wire: w, limit: 8000, plain: true }));
+/* ---------- Per-message priority ----------
+   Every message is sorted into a tier before it is sent, and the tier decides who goes first:
+   quick (everyday chat: the fastest small models), code, deep (thinking on or a hard problem: big models),
+   vision (a picture is attached: only models that can see it). */
+let autoTier = 'quick';
+function classifyMessage(text, hasImages) {
+  const t = String(text || '');
+  if (hasImages) return 'vision';
+  if (prefs.thinking === true || t.length > 1500 || /\b(prove|proof|derive|theorem|integral|step[- ]by[- ]step|reason through)\b/i.test(t)) return 'deep';
+  if (prefs.codeMode || /```|\b(code|function|bug|stack ?trace|regex|sql|python|javascript|typescript|html|css|react|compile|refactor|script|api)\b/i.test(t)) return 'code';
+  return 'quick';
+}
+/* Providers in the order they usually answer fastest for each tier, and which of their models to use. */
+const GW_ORDER = {
+  quick: ['cerebras', 'groq', 'gemini', 'cloudflare', 'mistral', 'requesty'],
+  code: ['cerebras', 'groq', 'mistral', 'gemini', 'cloudflare', 'requesty'],
+  deep: ['gemini', 'groq', 'cerebras', 'mistral', 'cloudflare', 'requesty'],
+  vision: ['gemini', 'groq', 'mistral']
+};
+const GW_PICK = {
+  quick: /8b|lite|nano|flash|small|mini|20b|gemma|nemo|lightning/i,
+  code: /coder|codestral|devstral|gpt-oss-120b|qwen|70b|flash/i,
+  deep: /gpt-oss-120b|235b|120b|70b|2\.5-flash$|large|medium|reason|ultra/i,
+  vision: /scout|maverick|pixtral|flash|vision|-vl/i
+};
+/* Learned speed: the time each model took to send its first word, smoothed over recent replies. */
+const ttftMap = (() => { try { return new Map(JSON.parse(localStorage.getItem('kepler_ttft') || '[]')); } catch { return new Map(); } })();
+function noteTtft(model, ms) {
+  const old = ttftMap.get(model);
+  ttftMap.set(model, old == null ? ms : Math.round(old * 0.6 + ms * 0.4));
+  try { localStorage.setItem('kepler_ttft', JSON.stringify([...ttftMap].slice(-80))); } catch {}
+}
+const gwHas = id => gatewayCatalog.some(m => m.id.startsWith(`gw:${id}:`));
+function gwEntries(tier) {
+  const size = w => paramsFromName({ id: w }) ?? 40;
+  const out = [];
+  (GW_ORDER[tier] || GW_ORDER.quick).forEach((provider, rank) => {
+    const prefix = `gw:${provider}:`;
+    let wires = gatewayCatalog.filter(m => m.id.startsWith(prefix)).map(m => m.id.slice(prefix.length));
+    if (!wires.length && (provider === 'requesty' || provider === 'cloudflare')) {
+      wires = provider === 'requesty' ? REQUESTY_FREE_FALLBACK.filter(m => !isBlockedModel(m)) : CLOUDFLARE_FREE_FALLBACK;
+    }
+    if (!wires.length) return;
+    const hit = wires.filter(w => GW_PICK[tier].test(w));
+    const pool = hit.length ? hit : wires;
+    pool.sort((a, b) => tier === 'deep' ? size(b) - size(a) : size(a) - size(b));
+    /* The two fastest providers get a second model, which has its own rate limit. */
+    pool.slice(0, rank < 2 ? 2 : 1).forEach(w => out.push({ model: prefix + w, url: `/api/providers?provider=${provider}`, wire: w, limit: 7000, plain: true }));
+  });
+  return out;
 }
 function llm7ChainEntries() {
   const ids = llm7Models.length ? [llm7Models.find(m => /^default$/i.test(m)) || llm7Models[0], llm7Models.find(m => /^fast$/i.test(m))].filter(Boolean) : ['default', 'fast'];
   return [...new Set(ids)].slice(0, 2).map(w => ({ model: 'llm7:' + w, url: 'https://api.llm7.io/v1/chat/completions', wire: w, limit: 8000, plain: true }));
 }
-/* Builds the chain at call time, so every model in the catalogue is tried when the ones before it fail. */
-function autoChain() {
-  const pollinations = [{ model: 'pollinations:openai-fast', url: '/api/news?provider=pollinations', wire: 'openai-fast', limit: 8000 }];
+function openrouterEntries(tier) {
   let rest = freeCatalog
     .filter(m => m.id && m.id.endsWith(':free') && m.id !== AUTO_MODEL.id)
-    .map(m => ({ model: m.id, url: OPENROUTER_ROUTE, wire: m.id, limit: 8000, params: paramsFromName(m) }));
-  if (prefs.thinking !== true) rest.sort((a, b) => (a.params ?? Infinity) - (b.params ?? Infinity));
-  rest = rest.slice(0, 8).map(({ params, ...r }) => r);
-  const openrouter = [...rest, { model: AUTO_MODEL.id, url: OPENROUTER_ROUTE, wire: AUTO_MODEL.id, limit: 15000 }];
-  return [
-    ...pollinations,
-    ...gatewayChainEntries('requesty', 2),
-    ...gatewayChainEntries('cloudflare', 2),
-    ...openrouter,
-    ...llm7ChainEntries(),
-    ...puterFallbackEntries()
-  ];
+    .filter(m => tier === 'deep' || m.group !== 'Reasoning & thinking')
+    .filter(m => tier !== 'vision' || /vl|vision|gemma|llama-4|pixtral|omni/i.test(m.id))
+    .map(m => ({ model: m.id, url: OPENROUTER_ROUTE, wire: m.id, limit: 7000, params: paramsFromName(m), code: isCodingModel(m) ? 1 : 0 }));
+  rest.sort((a, b) => tier === 'deep' ? (b.params ?? 0) - (a.params ?? 0)
+    : tier === 'code' ? (b.code - a.code) || ((a.params ?? Infinity) - (b.params ?? Infinity))
+    : (a.params ?? Infinity) - (b.params ?? Infinity));
+  return [...rest.slice(0, 3).map(({ params, code, ...r }) => r), { model: AUTO_MODEL.id, url: OPENROUTER_ROUTE, wire: AUTO_MODEL.id, limit: 12000 }];
+}
+/* Builds the chain at call time. Order = tier priority, nudged by how fast each model has actually been. */
+function autoChain() {
+  const tier = autoTier;
+  const slow = tier === 'deep' ? 2 : 1;
+  const gw = gwEntries(tier);
+  const groq = signedIn() && !gwHas('groq') && tier !== 'vision'
+    ? [{ model: 'groq:llama-3.1-8b-instant', url: '/api/voice?action=llm', wire: 'llama-3.1-8b-instant', limit: 4500, text: true, bare: true, auth: true }] : [];
+  const pollinations = [{ model: 'pollinations:openai-fast', url: '/api/news?provider=pollinations', wire: 'openai-fast', limit: 6000 }];
+  const head = tier === 'vision'
+    ? [...gw, ...pollinations, ...openrouterEntries(tier)]
+    : [...gw, ...groq, ...pollinations, ...llm7ChainEntries(), ...openrouterEntries(tier)];
+  const scored = head.map((p, i) => ({ p, score: i * 350 + (ttftMap.get(p.model) ?? 1200) }))
+    .sort((a, b) => a.score - b.score).map(x => x.p);
+  return [...scored, ...puterFallbackEntries()]
+    .map(p => ({ ...p, limit: p.puter ? 25000 : p.model === AUTO_MODEL.id ? 12000 * slow : Math.min(p.limit, tier === 'quick' ? 4500 : 7000) * slow }));
 }
 /* Groq's text route takes plain strings only, so picture parts are dropped for those entries. */
 const textOnlyMessages = msgs => msgs.map(m => ({ role: m.role, content: Array.isArray(m.content) ? m.content.filter(x => x.type === 'text').map(x => x.text).join('\n') : m.content }));
@@ -7156,11 +7391,48 @@ function markFailed(model, status, res) {
   autoHealth.set(model, { strikes, until: Date.now() + wait });
 }
 function markHealthy(model) { autoHealth.delete(model); }
-/* Auto used to try one provider at a time and wait out its whole timeout before moving on, so one slow
-   provider cost 8-12 seconds. Now the next provider starts after AUTO_HEDGE_MS if the current one has not
-   answered yet (or at once if it fails), the first good answer wins and the rest are cancelled. The
-   providers are always started in the fixed order set in autoChain(). */
-const AUTO_HEDGE_MS = 2200;
+/* Auto tries providers one at a time, best first. The time limit covers the FIRST TOKEN, not just the response
+   headers, so a provider that connects and then stalls is dropped quickly and the next one starts. */
+async function primeStream(res, signal, needContent) {
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  const held = [];
+  let buf = '';
+  let ready = false;
+  const aborted = new Promise((_, rej) => signal.addEventListener('abort', () => rej(new DOMException('Stopped', 'AbortError')), { once: true }));
+  try {
+    while (!ready) {
+      const { done, value } = await Promise.race([reader.read(), aborted]);
+      if (done) break;
+      held.push(value);
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        const t = line.trim();
+        if (!t.startsWith('data:')) continue;
+        const data = t.slice(5).trim();
+        if (!data || data === '[DONE]') continue;
+        let j; try { j = JSON.parse(data); } catch { continue; }
+        if (j.error) throw new Error(typeof j.error === 'string' ? j.error : j.error.message || 'provider error');
+        const d = j.choices?.[0]?.delta || {};
+        if (d.content || (!needContent && (d.reasoning || d.reasoning_content))) { ready = true; break; }
+      }
+    }
+  } catch (e) { try { reader.cancel(); } catch {} throw e; }
+  if (!ready) { try { reader.cancel(); } catch {} throw new Error('empty response'); }
+  const stream = new ReadableStream({
+    start(c) { held.forEach(v => c.enqueue(v)); },
+    async pull(c) {
+      try { const { done, value } = await reader.read(); if (done) c.close(); else c.enqueue(value); } catch (e) { c.error(e); }
+    },
+    cancel() { try { reader.cancel(); } catch {} }
+  });
+  return new Response(stream, { status: 200, headers: res.headers });
+}
+/* Hedged racing: the first provider starts at once, and if it has not sent a word after a short wait the next one
+   starts alongside it (up to three at a time). The first to send a word wins and the others are cancelled, so a
+   slow or dead provider no longer costs a full timeout before the next one is tried. */
 async function autoChainFetch(reqMessages, parent, excludeKey = null, priorFailures = []) {
   const failures = [...priorFailures];
   const chain = autoChain();
@@ -7172,81 +7444,75 @@ async function autoChainFetch(reqMessages, parent, excludeKey = null, priorFailu
       failures.push({ name: providerName(p.model), reason: 'paused after a recent failure' });
       return;
     }
-    queue.push({ p, isLast });
+    queue.push(p);
   });
   if (!queue.length) throw chainFailureError(failures);
-  if (parent.signal.aborted) throw new DOMException('Stopped', 'AbortError');
+  /* The wait before a backup starts follows how fast the first choice usually is. */
+  const hedgeMs = autoTier === 'deep' ? 2000 : Math.round(Math.min(800, Math.max(300, (ttftMap.get(queue[0].model) ?? 350) * 1.6)));
+  const MAX_LIVE = 3;
+
+  const attempt = async (p, a) => {
+    const body = p.bare
+      ? { model: p.wire, messages: textOnlyMessages(reqMessages) }
+      : {
+        model: p.wire,
+        stream: true,
+        ...(p.plain ? {} : reasoningPayload()),
+        ...(typeof prefs.temp === 'number' && prefs.temp !== 1 ? { temperature: prefs.temp } : {}),
+        messages: p.text ? textOnlyMessages(reqMessages) : p.cation ? cationMessages(reqMessages) : reqMessages
+      };
+    const headers = { 'Content-Type': 'application/json' };
+    const sess = p.auth ? session() : null;
+    if (sess && sess.token) headers.Authorization = 'Bearer ' + sess.token;
+    const res = p.puter
+      ? await puterSSEResponse(p.model, reqMessages, a.ctrl.signal)
+      : await fetch(p.url, { method: 'POST', headers, body: JSON.stringify(body), signal: a.ctrl.signal });
+    if (!res.ok) {
+      const detail = await readErrorDetail(res);
+      const e = new Error(shortReason(res.status, detail));
+      e.status = res.status; e.res = res; e.reason = e.message;
+      throw e;
+    }
+    return primeStream(res, a.ctrl.signal, prefs.thinking !== true);
+  };
 
   return new Promise((resolve, reject) => {
-    let next = 0, inFlight = 0, settled = false;
-    const live = new Set();
-    const stopOthers = keep => live.forEach(c => { if (c !== keep) { try { c.abort(); } catch {} } });
-    const onParentAbort = () => {
-      if (settled) return;
-      settled = true; stopOthers(null);
-      reject(new DOMException('Stopped', 'AbortError'));
-    };
-    parent.signal.addEventListener('abort', onParentAbort);
-    const done = fn => { parent.signal.removeEventListener('abort', onParentAbort); fn(); };
+    let next = 0, live = 0, done = false, hedge = null;
+    const running = new Set();
+    const stopAll = except => running.forEach(a => { if (a !== except) { a.cancelled = true; try { a.ctrl.abort(); } catch {} } });
+    /* Stop reaches the winner through the parent, as before. */
+    parent.signal.addEventListener('abort', () => {
+      clearTimeout(hedge); stopAll(null);
+      if (!done) { done = true; reject(new DOMException('Stopped', 'AbortError')); }
+    }, { once: true });
+    if (parent.signal.aborted) { done = true; return reject(new DOMException('Stopped', 'AbortError')); }
 
     const launch = () => {
-      if (settled) return;
-      if (next >= queue.length) {
-        if (inFlight === 0) { settled = true; done(() => reject(chainFailureError(failures))); }
-        return;
-      }
-      if (inFlight >= 2) return;
-      const { p, isLast } = queue[next++];
-      const name = providerName(p.model);
-      const attempt = new AbortController();
-      live.add(attempt);
-      inFlight++;
-      const timer = setTimeout(() => attempt.abort(), p.limit);
-      const hedge = setTimeout(launch, AUTO_HEDGE_MS);
-      (async () => {
-        try {
-          const body = {
-            model: p.wire,
-            stream: true,
-            ...(p.plain ? {} : reasoningPayload()),
-            ...(typeof prefs.temp === 'number' && prefs.temp !== 1 ? { temperature: prefs.temp } : {}),
-            messages: p.text ? textOnlyMessages(reqMessages) : p.cation ? cationMessages(reqMessages) : reqMessages
-          };
-          const res = p.puter
-            ? await puterSSEResponse(p.model, reqMessages, attempt.signal)
-            : await fetch(p.url, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(body),
-              signal: attempt.signal
-            });
-          if (settled) { try { res.body?.cancel(); } catch {} return; }
-          if (res.ok) {
-            settled = true;
-            markHealthy(p.model);
-            live.delete(attempt);
-            stopOthers(attempt);
-            /* The winner keeps streaming, and Stop still reaches it through the parent signal. */
-            parent.signal.addEventListener('abort', () => { try { attempt.abort(); } catch {} }, { once: true });
-            done(() => resolve({ res, model: p.model, failures }));
-            return;
-          }
-          const detail = await readErrorDetail(res);
-          if (settled) return;
-          failures.push({ name, reason: shortReason(res.status, detail), status: res.status });
-          if (!isLast) markFailed(p.model, res.status, res);
-        } catch (err) {
-          if (settled) return;
-          failures.push({ name, reason: err.name === 'AbortError' ? 'timed out' : 'could not be reached' });
-          if (!isLast) markFailed(p.model, 0, null);
-        } finally {
-          clearTimeout(timer);
-          clearTimeout(hedge);
-          live.delete(attempt);
-          inFlight--;
-          if (!settled) launch();
-        }
-      })();
+      clearTimeout(hedge);
+      if (done || next >= queue.length) return;
+      const p = queue[next++];
+      const a = { ctrl: new AbortController(), cancelled: false };
+      running.add(a); live++;
+      const t0 = Date.now();
+      const timer = setTimeout(() => a.ctrl.abort(), p.limit);
+      attempt(p, a).then(primed => {
+        clearTimeout(timer);
+        if (done || a.cancelled) { try { primed.body.cancel(); } catch {} return; }
+        done = true; clearTimeout(hedge);
+        stopAll(a);
+        markHealthy(p.model);
+        noteTtft(p.model, Date.now() - t0);
+        resolve({ res: primed, model: p.model, failures });
+      }).catch(err => {
+        clearTimeout(timer); live--;
+        if (done || a.cancelled || parent.signal.aborted) return;
+        failures.push({ name: providerName(p.model), reason: err.reason || (err.name === 'AbortError' ? 'timed out' : (err.message && err.message !== 'Failed to fetch' ? err.message : 'could not be reached')), status: err.status });
+        markFailed(p.model, err.status || 0, err.res || null);
+        noteTtft(p.model, Math.min((ttftMap.get(p.model) ?? 1200) + 2500, 12000));
+        if (next < queue.length) launch();
+        else if (live === 0) { done = true; reject(chainFailureError(failures)); }
+      });
+      if (next < queue.length && live < MAX_LIVE) hedge = setTimeout(launch, hedgeMs);
     };
     launch();
   });
@@ -7279,7 +7545,7 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
   };
   /* Only the most recent turns go to the model, and pictures are sent only for the last few messages,
      since old images are the heaviest part of a long chat. */
-  const payloadMessages = opts.messages || c.messages
+  let payloadMessages = opts.messages || c.messages
     .filter(m => m !== assistantMsg && m.content && !m.error)
     .slice(-40)
     .map(({ role, content, images }, i, arr) => images?.length && i >= arr.length - 6
@@ -7295,6 +7561,9 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
 
   const lastUser = [...c.messages].reverse().find(m => m.role === 'user' && m !== assistantMsg);
   const lastQuestion = lastUser?.shown ?? lastUser?.content ?? '';
+  autoTier = classifyMessage(lastQuestion, payloadMessages.some(m => Array.isArray(m.content) && m.content.some(x => x.type === 'image_url')));
+  /* Everyday chat only needs the recent turns; a shorter prompt starts answering sooner. */
+  if (!opts.messages && autoTier === 'quick' && payloadMessages.length > 14) payloadMessages = payloadMessages.slice(-14);
   const currentLookup = needsFreshLookup(lastQuestion);
   /* Ordinary questions are answered from the model's own knowledge. A web search now runs only when the
      Web toggle is on or the question really needs fresh facts, because a search adds seconds to every reply. */
@@ -7396,13 +7665,13 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
   stage('Writing the answer');
 
   const started = Date.now();
-  let frame = 0;
+  let frame = 0, lastPaint = 0, paintTimer = 0;
 
   // Re-rendering markdown and highlighting code on every token is expensive,
   // so paint at most once per animation frame. A painting hiccup must never be
   // reported as a failed reply, so painting is guarded.
   const paint = () => {
-    frame = 0;
+    frame = 0; lastPaint = performance.now();
     if (!bodyEl?.isConnected) return;
     if (opts.alt && (assistantMsg.view < 0 || assistantMsg.alts?.[assistantMsg.view] !== tgt)) return;
     try {
@@ -7461,8 +7730,15 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
       tgt.content += d.content;
       if (opts.onDelta) opts.onDelta(d.content);
     }
-    if (bodyEl && !frame) frame = requestAnimationFrame(paint);
+    if (bodyEl && !frame && !paintTimer) {
+      /* Long replies re-render less often, so the page stays smooth. */
+      const len = tgt.content.length;
+      const wait = (len > 6000 ? 140 : len > 2000 ? 80 : 0) - (performance.now() - lastPaint);
+      if (wait > 0) paintTimer = setTimeout(() => { paintTimer = 0; frame = requestAnimationFrame(paint); }, wait);
+      else frame = requestAnimationFrame(paint);
+    }
   }
+  clearTimeout(paintTimer); paintTimer = 0;
   if (frame) cancelAnimationFrame(frame);
   tgt.status = '';
   if (tgt.reasoning && tgt.thinkMs === undefined) tgt.thinkMs = Date.now() - started;
@@ -10794,6 +11070,125 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && voice.acti
     .actions, .item-tools { opacity: 1; }
   }
   </style>
+<style id="kepler-orbit">
+  /* =====================================================================
+     KEPLER / ORBIT — final layer. Midnight ink, periwinkle for interface,
+     one gold "sun" reserved for the thing that is live: send, active chat,
+     the thinking ring. Fraunces for voice, Plus Jakarta Sans for controls.
+     ===================================================================== */
+  :root {
+    --bg: #f2f4fa; --sidebar: #e7ebf5; --surface: #ffffff; --surface-2: #eceff8;
+    --text: #131a33; --text-2: #3a4366; --muted: #6b7496;
+    --border: #dde2f0; --border-strong: #c3cae2; --hover: #dfe4f3;
+    --accent: #3a4fd6; --accent-rgb: 58, 79, 214; --accent-hover: #2b3db8; --accent-soft: #e3e8fd;
+    --grad: #3a4fd6; --grad-hover: #2b3db8; --grad-soft: #e3e8fd;
+    --sun: #f2a516; --sun-ink: #2a1a00; --code-bg: #eceff8;
+    --shadow-sm: 0 1px 2px rgba(19, 26, 51, .06);
+    --shadow-md: 0 8px 22px -12px rgba(19, 26, 51, .28);
+    --shadow-lg: 0 26px 50px -26px rgba(19, 26, 51, .38);
+    --glow: 0 0 0 3px rgba(58, 79, 214, .2);
+  }
+  [data-theme="dark"] {
+    --bg: #0a0e1a; --sidebar: #070a14; --surface: #111729; --surface-2: #171f37;
+    --text: #e9edfa; --text-2: #c0c8e4; --muted: #8590b4;
+    --border: #1f2842; --border-strong: #2e3a5e; --hover: #172040;
+    --accent: #93a6ff; --accent-rgb: 147, 166, 255; --accent-hover: #b4c1ff; --accent-soft: #1a2348;
+    --grad: #93a6ff; --grad-hover: #b4c1ff; --grad-soft: #1a2348;
+    --sun: #ffc65c; --sun-ink: #2a1a00; --code-bg: #0c1122;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .45);
+    --shadow-md: 0 8px 22px -12px rgba(0, 0, 0, .7);
+    --shadow-lg: 0 26px 50px -26px rgba(0, 0, 0, .85);
+    --glow: 0 0 0 3px rgba(147, 166, 255, .24);
+  }
+  html:not([data-mode="cli"]) body { background: var(--bg); background-image: none; }
+  html:not([data-mode="cli"]) .main { background: var(--bg); }
+
+  /* Sidebar: quiet, with a gold marker on the chat you are in */
+  html:not([data-mode="cli"]) .sidebar { background: var(--sidebar); border-right: 1px solid var(--border); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  html:not([data-mode="cli"]) .wordmark { font-family: var(--font-serif); font-style: normal; font-weight: 500; font-size: 21px; letter-spacing: -.03em; }
+  html:not([data-mode="cli"]) .new-btn,
+  html[data-theme="dark"]:not([data-mode="cli"]) .new-btn {
+    background: transparent; color: var(--text); border: 1px solid var(--border-strong); border-radius: 14px; font-weight: 600;
+  }
+  html:not([data-mode="cli"]) .new-btn:hover,
+  html[data-theme="dark"]:not([data-mode="cli"]) .new-btn:hover { background: var(--surface); color: var(--text); border-color: var(--accent); }
+  html:not([data-mode="cli"]) .item { position: relative; border-radius: 12px; }
+  html:not([data-mode="cli"]) .item.active { background: var(--surface); box-shadow: none; border: 1px solid var(--border); }
+  html:not([data-mode="cli"]) .item.active::before {
+    content: ""; position: absolute; left: -7px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%;
+    background: var(--sun); box-shadow: 0 0 10px 1px var(--sun);
+  }
+  html:not([data-mode="cli"]) .nav-item { border-radius: 12px; }
+  html:not([data-mode="cli"]) .topbar { background: transparent; border-bottom: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  html:not([data-mode="cli"]) .convo-title { font-family: var(--font-serif); font-weight: 500; letter-spacing: -.01em; }
+
+  /* Home: a drifting ellipse with one small sun on it */
+  html:not([data-mode="cli"]) .home-hero { position: relative; text-align: center; padding-top: 26px; }
+  html:not([data-mode="cli"]) .home-hero::before {
+    content: ""; position: absolute; left: 50%; top: -6px; width: 360px; height: 128px; margin-left: -180px;
+    border: 1px solid var(--border-strong); border-radius: 50%; transform: rotate(-9deg); pointer-events: none; opacity: .75;
+  }
+  html:not([data-mode="cli"]) .home-hero::after {
+    content: ""; position: absolute; left: 50%; top: -6px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%;
+    background: var(--sun); box-shadow: 0 0 14px 2px var(--sun); pointer-events: none;
+    offset-path: path("M -180 64 a 180 64 0 1 0 360 0 a 180 64 0 1 0 -360 0"); offset-rotate: 0deg;
+    animation: kOrbitDot 26s linear infinite;
+  }
+  html:not([data-mode="cli"]) .home-orb { width: 64px; height: 64px; border-radius: 20px; position: relative; z-index: 1; }
+  html:not([data-mode="cli"]) .empty h1 { font-family: var(--font-serif); font-weight: 450; font-size: 40px; line-height: 1.1; letter-spacing: -.035em; font-variation-settings: "opsz" 120; }
+  html:not([data-mode="cli"]) .home-hero p { color: var(--muted); font-size: 15px; }
+  html:not([data-mode="cli"]) .qa {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 18px; box-shadow: none; text-align: left;
+    transition: border-color .18s var(--ease), transform .18s var(--ease);
+  }
+  html:not([data-mode="cli"]) .qa:hover { border-color: var(--accent); transform: translateY(-2px); background: var(--surface); }
+  html:not([data-mode="cli"]) .qa-ic { background: var(--accent-soft); color: var(--accent); border-radius: 12px; }
+  html:not([data-mode="cli"]) .suggest button { background: transparent; border: 1px solid var(--border-strong); border-radius: 999px; color: var(--text-2); }
+  html:not([data-mode="cli"]) .suggest button:hover { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+  html:not([data-mode="cli"]) .home-label { color: var(--muted); font-weight: 600; font-size: 12px; letter-spacing: .02em; text-transform: none; }
+
+  /* Messages: you in a soft panel, Kepler on the open page */
+  html:not([data-mode="cli"]) .msg.user .bubble {
+    background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 20px 20px 6px 20px;
+    box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+  html:not([data-mode="cli"]) .msg.assistant .body { font-size: calc(var(--fs) + .5px); line-height: 1.75; color: var(--text); }
+  html:not([data-mode="cli"]) .md h1, html:not([data-mode="cli"]) .md h2, html:not([data-mode="cli"]) .md h3 { font-family: var(--font-serif); font-weight: 500; letter-spacing: -.02em; }
+  html:not([data-mode="cli"]) .md a { color: var(--accent); border-bottom-color: rgba(var(--accent-rgb), .4); }
+  html:not([data-mode="cli"]) .code { background: var(--code-bg); border: 1px solid var(--border); border-radius: 16px; box-shadow: none; }
+  html:not([data-mode="cli"]) .md blockquote { border-left: 2px solid var(--sun); background: transparent; }
+
+  /* Composer: a floating pill; the send button is the sun */
+  html:not([data-mode="cli"]) .composer {
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 26px; padding: 12px 12px 10px;
+    box-shadow: var(--shadow-lg); backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+  html:not([data-mode="cli"]) .composer:focus-within { border-color: var(--accent); box-shadow: var(--glow), var(--shadow-lg); }
+  html:not([data-mode="cli"]) .plus-btn { border-radius: 50%; background: var(--surface-2); }
+  html:not([data-mode="cli"]) .model-trigger { border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); }
+  html:not([data-mode="cli"]) .circle.send,
+  html[data-theme="dark"]:not([data-mode="cli"]) .circle.send { background: var(--sun); color: var(--sun-ink); position: relative; box-shadow: 0 6px 18px -8px var(--sun); }
+  html:not([data-mode="cli"]) .circle.send:hover { background: var(--sun); color: var(--sun-ink); filter: brightness(1.06); }
+  html:not([data-mode="cli"]) .circle.send:disabled { background: var(--surface-2); color: var(--muted); box-shadow: none; filter: none; }
+  html:not([data-mode="cli"]) .circle.send.stop::after {
+    content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--sun);
+    animation: kSpin 1s linear infinite; pointer-events: none;
+  }
+  html:not([data-mode="cli"]) .jump-latest { border-radius: 999px; background: var(--surface); border: 1px solid var(--border-strong); }
+
+  @keyframes kSpin { to { transform: rotate(360deg); } }
+  @keyframes kOrbitDot { to { offset-distance: 100%; } }
+  @media (max-width: 720px) {
+    html:not([data-mode="cli"]) .empty h1 { font-size: 30px; }
+    html:not([data-mode="cli"]) .home-hero::before { width: 260px; margin-left: -130px; }
+    html:not([data-mode="cli"]) .home-hero::after { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html:not([data-mode="cli"]) .home-hero::after { animation: none; offset-distance: 25%; }
+    html:not([data-mode="cli"]) .circle.send.stop::after { animation-duration: 3s; }
+    html:not([data-mode="cli"]) .qa { transition: none; }
+  }
+</style>
 <script id="kepler-errors">
   /* Surfaces unexpected failures as a short message instead of a silent stall. */
   window.addEventListener('unhandledrejection', e => {
