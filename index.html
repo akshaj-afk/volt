@@ -436,13 +436,20 @@
     content: ""; position: absolute; right: 11px; pointer-events: none; width: 6px; height: 6px;
     border-right: 1.8px solid var(--accent); border-bottom: 1.8px solid var(--accent); transform: rotate(45deg) translateY(-2px);
   }
+  .model-pill-wrap { position: relative; display: inline-flex; align-items: center; min-width:0; max-width: 280px; }
+  .model-pill-wrap::after {
+    content: ""; position: absolute; right: 11px; pointer-events: none; width: 6px; height: 6px;
+    border-right: 1.8px solid var(--accent); border-bottom: 1.8px solid var(--accent); transform: rotate(45deg) translateY(-2px);
+  }
+  .model-badge { position:absolute; left:10px; width:16px; height:16px; border-radius:4px; object-fit:contain; pointer-events:none; z-index:2; background: rgba(255,255,255,.08); }
   .model-select {
     appearance: none; -webkit-appearance: none; background: var(--surface-2); border: var(--rule);
-    color: var(--text-2); font-size: 12.5px; font-weight: 600; padding: 6px 28px 6px 12px; border-radius: var(--pill);
-    outline: none; max-width: 260px; cursor: pointer; box-shadow: var(--shadow-sm);
+    color: var(--text-2); font-size: 12.5px; font-weight: 600; padding: 6px 28px 6px 32px; border-radius: var(--pill);
+    outline: none; max-width: 280px; cursor: pointer; box-shadow: var(--shadow-sm);
   }
   .model-select:hover { border-color: rgba(var(--accent-rgb), 0.4); color: var(--accent); }
   .model-select option, .model-select optgroup { background: var(--surface); color: var(--text); }
+  .model-select optgroup { font-weight: 700; color: var(--muted); }
   .tools { display: flex; align-items: center; gap: 6px; }
   .circle {
     width: 34px; height: 34px; border-radius: var(--pill); border: 0; display: grid; place-items: center;
@@ -3314,12 +3321,12 @@ html:not([data-mode="cli"]) .home-hero p { margin: 0 auto; max-width: 52ch; text
       <div class="set-label">Local models</div>
       <p class="set-note">Use models running on this device (Ollama, LM Studio, Jan, vLLM, or any OpenAI-compatible local server). Kepler detects local servers automatically. Download/load the model in your local app first (for example in Ollama: <code>ollama pull llama3.2</code>), then select it here.</p>
       <label class="set-field">Local server base URL<input id="setLocalBase" placeholder="http://localhost:11434" /></label>
-      <label class="set-field">Local model name<input id="setLocalModel" placeholder="llama3.2 / qwen2.5-coder / claude" /></label>
+      <label class="set-field">Local model name<input id="setLocalModel" placeholder="llama3.2 / qwen2.5-coder / deepseek-r1" /></label>
       <div class="btn-row">
         <button id="addLocalModel" type="button">Add local model</button>
         <button id="refreshLocalModels" type="button">Refresh local models</button>
       </div>
-      <p class="set-note" id="localStatus">Local models are private to your computer. Large models may take time to download/load in your local model app.</p>
+      <p class="set-note" id="localStatus">Local models run on your device. Once a model is downloaded in your local app (Ollama/LM Studio), it stays there for future use (no repeat download unless you remove it). In-browser local models are downloaded once and cached by your browser.</p>
       <div class="mem-list" id="localModelList"></div>
     </section>
 
@@ -4299,10 +4306,7 @@ function customLocalCatalog() {
   const list = (prefs.customLocalModels || []).filter(m => m?.base && m?.model).map(m => ({
     group: 'Local', id: 'local:' + encodeURIComponent(m.base) + ':' + m.model, name: (m.name || m.model) + ' (Local)'
   }));
-  // Convenience preset for a local Claude-named model served by Ollama/compatible server.
-  // (Real Anthropic Claude weights are not downloadable; this uses your local server's model named "claude" if you have one.)
-  list.push({ group: 'Local', id: 'local:' + encodeURIComponent('http://localhost:11434') + ':claude', name: 'Claude (Local server/Ollama)' });
-  // In-browser local models (free, runs on this device via WebGPU when available).
+  // In-browser local models (free, runs on this device via WebGPU when available). Downloaded once and cached by browser.
   list.push(
     { group: 'Local', id: 'webllm:qwen2.5-coder-1.5b', name: 'Qwen2.5 Coder 1.5B (In-browser local)' },
     { group: 'Local', id: 'webllm:qwen2.5-coder-0.5b', name: 'Qwen2.5 Coder 0.5B (In-browser local)' }
@@ -4656,14 +4660,76 @@ function deleteChat(id) {
 /* ============================ MODELS ============================ */
 function selectedModel() { return prefs.model || MODELS[0].id; }
 function autoModel(id) { return id === AUTO_MODEL.id || id === KILO_AUTO_MODEL.id || id === 'kilo-auto/free'; }
+function modelBrand(id='') {
+  const s = String(id).toLowerCase();
+  const n = (MODELS.find(m=>m.id===id)?.name || '').toLowerCase();
+  const hay = s + ' ' + n;
+  if (s === AUTO_MODEL.id) return { name:'Auto', logo:'https://cdn.simpleicons.org/openrouter/7c7cff' };
+  if (s.startsWith('anthropic:') || s.startsWith('puter:') || hay.includes('claude')) return { name:'Anthropic', logo:'https://cdn.simpleicons.org/anthropic/d4a574' };
+  if (hay.includes('gpt') || hay.includes('openai') || hay.includes('chatgpt') || /\bo[1-9]/.test(hay)) return { name:'OpenAI', logo:'https://cdn.simpleicons.org/openai/10a37f' };
+  if (hay.includes('gemini') || hay.includes('gemma') || hay.includes('google')) return { name:'Google', logo:'https://cdn.simpleicons.org/google/4285F4' };
+  if (hay.includes('llama') || hay.includes('meta')) return { name:'Meta', logo:'https://cdn.simpleicons.org/meta/0081FB' };
+  if (hay.includes('mistral') || hay.includes('mixtral') || hay.includes('codestral') || hay.includes('devstral') || hay.includes('ministral') || hay.includes('pixtral')) return { name:'Mistral', logo:'https://cdn.simpleicons.org/mistralai/f97316' };
+  if (hay.includes('qwen') || hay.includes('qwq')) return { name:'Qwen', logo:'https://cdn.simpleicons.org/alibabacloud/FF6A00' };
+  if (hay.includes('deepseek')) return { name:'DeepSeek', logo:'https://cdn.simpleicons.org/deepseek/4d6bfe' };
+  if (hay.includes('grok') || hay.includes('xai')) return { name:'xAI', logo:'https://cdn.simpleicons.org/x/ffffff' };
+  if (hay.includes('phi') || hay.includes('microsoft')) return { name:'Microsoft', logo:'https://cdn.simpleicons.org/microsoft/5E5E5E' };
+  if (hay.includes('cohere') || hay.includes('command')) return { name:'Cohere', logo:'https://cdn.simpleicons.org/cohere/39594d' };
+  if (hay.includes('perplexity') || hay.includes('sonar')) return { name:'Perplexity', logo:'https://cdn.simpleicons.org/perplexity/22b8cd' };
+  if (hay.includes('nvidia') || hay.includes('nemotron')) return { name:'NVIDIA', logo:'https://cdn.simpleicons.org/nvidia/76B900' };
+  if (hay.includes('yi-') || hay.includes('01.ai')) return { name:'01.AI', logo:'https://cdn.simpleicons.org/01dotai/333333' };
+  if (hay.includes('glm') || hay.includes('zhipu')) return { name:'Zhipu AI', logo:'https://cdn.simpleicons.org/zhipuai/366EF4' };
+  if (s.startsWith('local:') || s.startsWith('webllm:')) return { name:'Local models', logo:'https://cdn.simpleicons.org/ollama/ffffff' };
+  if (s.startsWith('pollinations:')) return { name:'Pollinations', logo:'https://cdn.simpleicons.org/pollinations/ff6b6b' };
+  if (s.startsWith('kilo:')) return { name:'Kilo', logo:'https://cdn.simpleicons.org/opencollective/7c7cff' };
+  if (s.startsWith('llm7:')) return { name:'LLM7', logo:'https://cdn.simpleicons.org/huggingface/FFD21E' };
+  if (s.startsWith('openrouter:')) return { name:'Other models', logo:'https://cdn.simpleicons.org/openrouter/7c7cff' };
+  if (s.startsWith('byok:')) return { name:'BYOK', logo:'https://cdn.simpleicons.org/openai/10a37f' };
+  return { name:'Other models', logo:'https://cdn.simpleicons.org/openrouter/7c7cff' };
+}
+function modelCompany(m) {
+  const id = String(m?.id || '');
+  const b = modelBrand(id);
+  if (id === AUTO_MODEL.id) return 'Auto';
+  if (id.startsWith('anthropic:') || id.startsWith('puter:')) return 'Anthropic';
+  if (id.startsWith('local:') || id.startsWith('webllm:')) return 'Local models';
+  if (id.startsWith('byok:')) return 'BYOK';
+  return b.name;
+}
+function syncModelBadge() {
+  const id = selectedModel();
+  const b = modelBrand(id);
+  const badge = $('modelBadge');
+  if (badge) {
+    badge.src = b.logo;
+    badge.alt = b.name;
+    badge.title = b.name;
+    badge.onerror = () => { badge.style.display='none'; };
+    badge.style.display = '';
+  }
+}
 function buildModelSelect() {
-  els.model.innerHTML = MODELS.map(m => '<option value="' + m.id + '">' + esc(m.name) + '</option>').join('');
+  const groups = new Map();
+  for (const m of MODELS) {
+    const g = modelCompany(m);
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(m);
+  }
+  // stable order: Auto, OpenAI, Anthropic, Google, Meta, Mistral, Qwen, DeepSeek, xAI, Microsoft, NVIDIA, Perplexity, Cohere, Local models, BYOK, others
+  const order = ['Auto','OpenAI','Anthropic','Google','Meta','Mistral','Qwen','DeepSeek','xAI','Microsoft','NVIDIA','Perplexity','Cohere','01.AI','Zhipu AI','Pollinations','Kilo','LLM7','Local models','Local','BYOK','OpenRouter / BYOK','Other models'];
+  const sorted = [...groups.keys()].sort((a,b)=>{ const ia=order.indexOf(a), ib=order.indexOf(b); return (ia===-1?999:ia)-(ib===-1?999:ib) || a.localeCompare(b); });
+  els.model.innerHTML = sorted.map(g => {
+    const opts = groups.get(g).map(m => '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>').join('');
+    return `<optgroup label="${esc(g)}">${opts}</optgroup>`;
+  }).join('');
   els.model.value = selectedModel();
   if (els.model.value !== selectedModel()) els.model.value = MODELS[0].id;
+  syncModelBadge();
 }
 els.model.addEventListener('change', () => {
   prefs.model = els.model.value;
   persist();
+  syncModelBadge();
 });
 
 /* ============================ THEME & APPEARANCE ============================ */
