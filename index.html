@@ -3332,7 +3332,6 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
       <li><a href="https://requesty.ai" target="_blank" rel="noopener">Requesty</a><span>Hosted router across many providers.</span></li>
       <li><a href="https://tokenmix.ai" target="_blank" rel="noopener">TokenMix</a><span>Managed access to many models through one key.</span></li>
       <li><a href="https://developers.cloudflare.com/ai-gateway/" target="_blank" rel="noopener">Cloudflare AI Gateway</a><span>Caching, rate limiting and routing in front of model providers.</span></li>
-      <li><a href="https://vireonix.ai" target="_blank" rel="noopener">Vireonix</a><span>Hosted open models.</span></li>
       <li><a href="https://puter.com" target="_blank" rel="noopener">Puter</a><span>Connects your own account for Anthropic Claude and more models.</span></li>
       <li><a href="https://mlc.ai/web-llm/" target="_blank" rel="noopener">MLC WebLLM</a><span>Runs small Qwen models inside your browser.</span></li>
       <li><span class="about-name"><a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a> and <a href="https://lmstudio.ai" target="_blank" rel="noopener">LM Studio</a></span><span>Local models on your own computer.</span></li>
@@ -4452,13 +4451,12 @@ function customLocalCatalog() {
   );
   return list;
 }
-/* Flagship closed models and premium "Pro" tiers are usually paid-only, so they are kept out of the free picker.
-   Anthropic models through Puter (the user's own account), BYOK keys and local models are never filtered. */
-const PAID_ONLY_MODEL = /claude|opus|sonnet|haiku|fable|mythos|gpt-[5-9]|gemini-(3\.1-pro|4-)|grok|kimi-k3\.1-pro|-pro\b/i;
+/* Claude and other paid-only models are kept out of every free list (OpenRouter, Kilo, Pollinations, gateways).
+   Puter (the user's own account), the user's own Anthropic or BYOK keys, local models and in-browser models are never filtered. */
+const PAID_ONLY_MODEL = /claude|opus|sonnet|haiku|fable|mythos/i;
 function isPaidOnlyModel(m) {
   const id = String(m.id || '');
-  /* Only the LLM7 list is filtered: Pollinations (anonymous tier) and the other free lists stay as they are. */
-  if (!id.startsWith('llm7:')) return false;
+  if (/^(puter|anthropic|byok|local|webllm):/.test(id)) return false;
   return PAID_ONLY_MODEL.test(`${id} ${m.name || ''}`);
 }
 function visibleModels() {
@@ -10325,6 +10323,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && voice.acti
   /* Sign-in button for Puter, shown until the account is connected */
   .puter-top[hidden] { display: none !important; }
   .puter-top { color: var(--accent); font-weight: 600; }
+  .top-actions .puter-top:not([hidden]) { display: inline-flex !important; align-items: center; border-color: rgba(var(--accent-rgb), .45); }
 
   /* About page */
   .about-sheet { max-width: 620px; width: calc(100vw - 32px); }
