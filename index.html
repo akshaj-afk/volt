@@ -3320,6 +3320,7 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
 <dialog id="aboutDialog" class="sheet about-sheet" aria-label="About Kepler and credits">
   <div class="about">
     <h3>About Kepler</h3>
+    <p class="about-made">Made by <b>MANEX Labs</b></p>
     <p class="about-lead">Kepler chats with many AI models at once, from free providers, your own accounts and local models. Each provider below supplies the models, the infrastructure or the artwork that makes that possible.</p>
 
     <h4>Model providers</h4>
@@ -3346,6 +3347,22 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
       <li><span class="about-name"><a href="https://marked.js.org" target="_blank" rel="noopener">marked</a>, <a href="https://github.com/cure53/DOMPurify" target="_blank" rel="noopener">DOMPurify</a>, <a href="https://highlightjs.org" target="_blank" rel="noopener">highlight.js</a>, <a href="https://katex.org" target="_blank" rel="noopener">KaTeX</a> and <a href="https://mermaid.js.org" target="_blank" rel="noopener">Mermaid</a></span><span>Rendering, sanitising, code highlighting, maths and diagrams.</span></li>
     </ul>
 
+    <h4 id="privacy">Privacy policy</h4>
+    <div class="about-privacy">
+      <p class="about-updated">Last updated: 9 December 2026</p>
+      <p>This policy explains what Kepler, made by MANEX Labs, does with your information.</p>
+      <ul>
+        <li><b>Stored in your browser.</b> Chats, settings, your model choice and anything Kepler was asked to remember are kept in your browser's storage. Clearing your browser data removes them.</li>
+        <li><b>Synced if you sign in.</b> When you sign in, your chats and settings are copied to Kepler's server so they appear on your other devices. Signing out stops the sync.</li>
+        <li><b>Sent to the model you choose.</b> Your messages, and any project files you connect for a request, are sent to the model provider that answers. In Auto mode, a request may move to another provider if one fails. Do not send anything you do not want processed by a third party.</li>
+        <li><b>Your own keys.</b> Keys you add (Anthropic, BYOK) are stored in your browser and used only to call the provider they belong to.</li>
+        <li><b>Puter.</b> If you connect a Puter account, sign-in and billing are handled by Puter under its own terms.</li>
+        <li><b>Third-party services.</b> Fonts, icons and libraries load from their public CDNs (Google Fonts, Simple Icons, jsDelivr, cdnjs, and Puter's script). Those services see your IP address, as any website does.</li>
+        <li><b>No sale of personal data.</b> Kepler does not sell your personal data.</li>
+        <li><b>Your choices.</b> You can delete chats, clear settings, or sign out at any time. To ask for a copy or deletion of data held on Kepler's server, contact us below.</li>
+      </ul>
+      <p>Contact: <b>[add contact email]</b> (MANEX Labs)</p>
+    </div>
     <p class="about-note">Brand names and logos belong to their owners and are shown only to identify each provider. Free tiers, limits and availability are set by each provider and can change at any time.</p>
   </div>
   <div class="sheet-actions"><button type="button" id="aboutClose">Close</button></div>
@@ -10343,6 +10360,14 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && voice.acti
   .about-list li > a + span, .about-list li > .about-name + span { grid-column: 2; }
   @media (max-width: 520px) { .about-list li { grid-template-columns: 1fr; } .about-list li > span { grid-column: auto; } }
 
+  .about-made { margin: 0 0 4px; font-size: 13px; color: var(--muted); }
+  .about-made b { color: var(--text); }
+  .about-privacy { font-size: 13px; color: var(--text-2); line-height: 1.6; }
+  .about-privacy p { margin: 0 0 8px; }
+  .about-privacy ul { margin: 0 0 10px; padding-left: 18px; }
+  .about-privacy li { margin-bottom: 6px; }
+  .about-privacy b { color: var(--text); }
+  .about-updated { color: var(--muted); font-size: 12px; }
   /* Mobile: phones and small tablets */
   @media (max-width: 760px) {
     .app { height: 100dvh; }
