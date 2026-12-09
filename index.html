@@ -3,9 +3,23 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>Kepler</title>
-<meta name="description" content="Kepler: an AI assistant with reasoning, code, math, diagrams and voice." />
-<meta name="theme-color" content="#0a0e1a" />
+<title>Kepler — AI assistant</title>
+<meta name="description" content="Kepler is a thoughtful AI assistant for reasoning, coding, math, diagrams, and voice. Clean, fast, and made for real work." />
+<meta name="theme-color" content="#0f766e" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="Kepler — AI assistant" />
+<meta property="og:description" content="A calm, capable AI assistant with reasoning, code, math, diagrams, and voice. Built for clarity." />
+<meta property="og:image" content="kepler_logo.png" />
+<meta property="og:image:width" content="512" />
+<meta property="og:image:height" content="512" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Kepler — AI assistant" />
+<meta name="twitter:description" content="Reasoning, code, math, diagrams, and voice — in a clean, focused interface." />
+<meta name="twitter:image" content="kepler_logo.png" />
+<meta name="twitter:image:alt" content="Kepler logo" />
+<meta property="og:image" content="kepler_logo.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
 <link rel="icon" type="image/png" href="kepler_logo.png" />
 <link rel="apple-touch-icon" href="kepler_logo.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -4727,8 +4741,9 @@ async function loadProviderModels() {
   }));
   kiloCatalog = sortModels(kiloFreeLive.length ? kiloFreeLive : fallbackEntries('kilo'));
   pollinationsCatalog = sortModels(pollinations
-    .filter(m => m?.tier === 'anonymous' && typeof m.name === 'string' && m.name !== 'openai-fast' &&
-      (!Array.isArray(m.output_modalities) || m.output_modalities.includes('text')))
+    .filter(m => typeof m.name === 'string' &&
+      (!Array.isArray(m.output_modalities) || m.output_modalities.includes('text')) &&
+      (m.tier === 'anonymous' || /gpt|openai/i.test(m.name + (m.description || ''))))
     .map(m => {
       const title = String(m.description || m.name).split(',')[0].trim();
       return { group: groupForModel({ id: m.name, name: title }), id: 'pollinations:' + m.name, name: title };
@@ -7316,12 +7331,19 @@ function friendlyError(err, model) {
   return "Couldn't generate a response. Please try again later.";
 }
 
-/* Next coding model to try when the current one is busy. Skips in-browser models and anything marked as gone. */
-function nextCodingModel(failed) {
-  const bad = prefs.badModels || [];
-  const pool = visibleModels().filter(m => m.id.startsWith('kilo:'));
-  const next = pool.find(m => m.id !== failed && !bad.includes(m.id) && !isBlockedModel(m.id));
-  return next ? next.id : null;
+/* Next model to try when the current one fails (credits, rate limit, or transient error). Prefers free models, and Pollinations GPT in code mode. */
+function nextAvailableModel(failed) {
+  const bad = new Set([...(prefs.badModels || []), failed].filter(Boolean));
+  const pool = visibleModels().filter(m =>
+    !bad.has(m.id) && !isBlockedModel(m.id) &&
+    !m.id.startsWith('webllm:') && m.id !== CATION_ID && m.id !== failed
+  );
+  if (prefs.codeMode) {
+    const poll = pool.find(m => m.id.startsWith('pollinations:') && /gpt|openai/i.test(m.id + (m.name || '')));
+    if (poll) return poll.id;
+  }
+  const preferred = pool.find(m => m.id.startsWith('kilo:') || m.id === AUTO_MODEL.id || /free|auto/i.test(m.id + (m.name || '')));
+  return (preferred || pool[0])?.id || null;
 }
 /* Cation takes plain user and assistant turns only, so images and Kepler's own system prompt are left out. */
 function cationMessages(list) {
@@ -7416,7 +7438,9 @@ function autoChain() {
   const groq = signedIn() && !gwHas('groq') && tier !== 'vision'
     ? [{ model: 'groq:llama-3.1-8b-instant', url: '/api/voice?action=llm', wire: 'llama-3.1-8b-instant', limit: 4500, text: true, bare: true, auth: true }] : [];
   const pollinations = [{ model: 'pollinations:openai-fast', url: '/api/news?provider=pollinations', wire: 'openai-fast', limit: 6000 }];
-  const head = tier === 'vision'
+  const head = tier === 'code'
+    ? [...pollinations, ...gw, ...groq, ...llm7ChainEntries(), ...openrouterEntries(tier)]
+    : tier === 'vision'
     ? [...gw, ...pollinations, ...openrouterEntries(tier)]
     : [...gw, ...groq, ...pollinations, ...llm7ChainEntries(), ...openrouterEntries(tier)];
   const scored = head.map((p, i) => ({ p, score: i * 350 + (ttftMap.get(p.model) ?? 1200) }))
@@ -7626,6 +7650,22 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
     .map(({ role, content, images }, i, arr) => images?.length && i >= arr.length - 6
       ? { role, content: [{ type: 'text', text: content }, ...images.map(url => ({ type: 'image_url', image_url: { url } }))] }
       : { role, content });
+
+  /* If a previous model started the reply and then failed, hand its partial work to the next model. */
+  if (assistantMsg._continueFrom || assistantMsg._continueReason) {
+    const note = [
+      assistantMsg._continueReason ? `Previous model reasoning so far:\n${assistantMsg._continueReason.slice(0, 2000)}` : '',
+      assistantMsg._continueFrom ? `Previous model already wrote this (continue and finish it, do not repeat):\n${assistantMsg._continueFrom.slice(0, 6000)}` : ''
+    ].filter(Boolean).join('\n\n');
+    if (note) {
+      payloadMessages = [...payloadMessages, {
+        role: 'user',
+        content: `The previous model ran out of credits or hit a limit while answering. Continue from its work and finish the reply cleanly.\n\n${note}`
+      }];
+    }
+    delete assistantMsg._continueFrom;
+    delete assistantMsg._continueReason;
+  }
 
   /* Code mode keeps the selected model and changes only the coding workflow and instructions. */
   const useModel = opts.model || oneShotModel || selectedModel();
@@ -7867,11 +7907,17 @@ async function runAssistant(assistantMsg, retried = false) {
         if (prefs.model === failed) prefs.model = prefs.codeMode ? KILO_AUTO_MODEL.id : AUTO_MODEL.id;
         buildModelSelect();
       }
-      /* In code mode, a busy coding model hands the request to the next one, once. */
-      if (!retried && !err.friendly && !(failed?.startsWith('kilo:') && err.status === 429) && (prefs.codeMode || (currentChatHasProjectFolder() && (!prefs.model || prefs.model === AUTO_MODEL.id))) && !err.permanent && isTransientError(err) &&
-          failed && !failed.startsWith('webllm:') && failed !== CATION_ID) {
-        retryWith = nextCodingModel(failed);
-        if (retryWith) toast('That model is busy. Trying another model.');
+      /* Auto-switch on credits, rate limits, or transient errors — keep any partial work. */
+      const creditLike = err.status === 402 || /credit|quota|balance|usage limit|insufficient/i.test(String(err?.message || ''));
+      const shouldSwitch = !retried && !err.friendly && !err.permanent &&
+        (creditLike || isTransientError(err) || err.status === 429) &&
+        failed && !failed.startsWith('webllm:') && failed !== CATION_ID;
+      if (shouldSwitch) {
+        retryWith = nextAvailableModel(failed);
+        if (retryWith) {
+          assistantMsg.status = 'Switching to another model…';
+          toast('Model hit a limit. Continuing with another model.');
+        }
       }
     }
   } finally {
@@ -7884,7 +7930,19 @@ async function runAssistant(assistantMsg, retried = false) {
     liveSync(assistantMsg, true);
   }
   if (retryWith) {
-    assistantMsg.content = ''; assistantMsg.reasoning = ''; assistantMsg.error = false; assistantMsg.errorText = ''; assistantMsg.servedModel = null; assistantMsg.thinkMs = undefined;
+    const partial = (assistantMsg.content || '').trim();
+    const partialReason = (assistantMsg.reasoning || '').trim();
+    if (partial.length > 30 || partialReason.length > 30) {
+      assistantMsg._continueFrom = partial;
+      assistantMsg._continueReason = partialReason;
+    }
+    assistantMsg.content = '';
+    assistantMsg.reasoning = '';
+    assistantMsg.error = false;
+    assistantMsg.errorText = '';
+    assistantMsg.servedModel = null;
+    assistantMsg.thinkMs = undefined;
+    assistantMsg.status = 'Continuing with another model…';
     oneShotModel = retryWith;
     return runAssistant(assistantMsg, true);
   }
