@@ -436,17 +436,29 @@
     content: ""; position: absolute; right: 11px; pointer-events: none; width: 6px; height: 6px;
     border-right: 1.8px solid var(--accent); border-bottom: 1.8px solid var(--accent); transform: rotate(45deg) translateY(-2px);
   }
-  .model-pill-wrap { position: relative; display: inline-flex; align-items: center; min-width:0; max-width: 280px; }
-  .model-pill-wrap::after {
-    content: ""; position: absolute; right: 11px; pointer-events: none; width: 6px; height: 6px;
-    border-right: 1.8px solid var(--accent); border-bottom: 1.8px solid var(--accent); transform: rotate(45deg) translateY(-2px);
-  }
-  .model-badge { position:absolute; left:10px; width:16px; height:16px; border-radius:4px; object-fit:contain; pointer-events:none; z-index:2; background: rgba(255,255,255,.08); }
-  .model-select {
-    appearance: none; -webkit-appearance: none; background: var(--surface-2); border: var(--rule);
-    color: var(--text-2); font-size: 12.5px; font-weight: 600; padding: 6px 28px 6px 32px; border-radius: var(--pill);
-    outline: none; max-width: 280px; cursor: pointer; box-shadow: var(--shadow-sm);
-  }
+  .model-pill-wrap { position: relative; display: inline-flex; align-items: center; min-width:0; max-width: 320px; }
+  .model-badge { width:18px; height:18px; border-radius:5px; object-fit:contain; flex:0 0 auto; background: rgba(255,255,255,.08); }
+  .model-select-btn{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;gap:8px;background:var(--surface-2);border:var(--rule);color:var(--text-2);font-size:12.5px;font-weight:600;padding:6px 10px 6px 10px;border-radius:var(--pill);outline:none;max-width:320px;cursor:pointer;box-shadow:var(--shadow-sm);}
+  .model-select-btn:hover { border-color: rgba(var(--accent-rgb), 0.4); color: var(--accent); }
+  .model-btn-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px;}
+  .model-caret{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;flex:0 0 auto;opacity:.8}
+  .model-menu{position:absolute;top:calc(100% + 10px);left:0;width:min(560px, calc(100vw - 24px));max-height:min(70vh,560px);overflow:hidden;background:var(--surface);border:var(--rule);border-radius:16px;box-shadow:var(--shadow-lg);z-index:80;display:grid;grid-template-columns:170px 1fr;}
+  .model-menu[hidden]{display:none !important;}
+  .model-menu-head{grid-column:1/-1;padding:10px 12px;font-size:12px;font-weight:700;color:var(--muted);border-bottom:1px solid var(--border);}
+  .model-menu-companies{padding:8px;border-right:1px solid var(--border);overflow:auto;max-height:calc(min(70vh,560px) - 42px);background:var(--surface-2);}
+  .model-menu-list{padding:8px;overflow:auto;max-height:calc(min(70vh,560px) - 42px);}
+  .model-company-btn{width:100%;display:flex;align-items:center;gap:8px;padding:8px 10px;border:0;background:transparent;color:var(--text-2);border-radius:10px;font-size:12px;font-weight:600;text-align:left;cursor:pointer;}
+  .model-company-btn:hover{background:var(--accent-soft);color:var(--text);}
+  .model-company-btn.active{background:var(--accent-soft);color:var(--accent);}
+  .model-company-btn img{width:16px;height:16px;border-radius:4px;object-fit:contain;background:rgba(255,255,255,.08);}
+  .model-item{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 10px;border:0;background:transparent;color:var(--text);border-radius:10px;font-size:13px;text-align:left;cursor:pointer;}
+  .model-item:hover{background:var(--accent-soft);}
+  .model-item.active{background:var(--accent-soft);color:var(--accent);font-weight:600;}
+  .model-item small{color:var(--muted);font-size:11px;}
+  .model-empty{padding:14px 10px;color:var(--muted);font-size:12px;}
+  @media (max-width: 700px){ .model-menu{grid-template-columns:1fr; width:min(420px, calc(100vw - 24px));} .model-menu-companies{max-height:160px;border-right:0;border-bottom:1px solid var(--border);display:flex;gap:6px;overflow:auto;} .model-company-btn{width:auto;white-space:nowrap;} }
+  /* hide native select used for state compatibility */
+  #model.model-select{position:absolute !important;opacity:0 !important;pointer-events:none !important;width:1px !important;height:1px !important;padding:0 !important;border:0 !important;min-height:0 !important;}
   .model-select:hover { border-color: rgba(var(--accent-rgb), 0.4); color: var(--accent); }
   .model-select option, .model-select optgroup { background: var(--surface); color: var(--text); }
   .model-select optgroup { font-weight: 700; color: var(--muted); }
@@ -3179,8 +3191,18 @@ html:not([data-mode="cli"]) .home-hero p { margin: 0 auto; max-width: 52ch; text
                 </button>
                 <div class="popover" id="popover"></div>
               </div>
-              <div class="model-wrap">
-                <select class="model-select" id="model" title="Choose model"></select>
+              <div class="model-wrap model-pill-wrap" id="modelWrap">
+                <button class="model-select-btn" id="modelBtn" type="button" title="Choose model" aria-haspopup="listbox" aria-expanded="false">
+                  <img id="modelBadge" class="model-badge" alt="" aria-hidden="true" />
+                  <span id="modelBtnLabel" class="model-btn-label">Auto</span>
+                  <svg class="model-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div class="model-menu" id="modelMenu" hidden>
+                  <div class="model-menu-head">Model catalogue</div>
+                  <div class="model-menu-companies" id="modelCompanies"></div>
+                  <div class="model-menu-list" id="modelList" role="listbox" aria-label="Models"></div>
+                </div>
+                <select class="model-select" id="model" title="Choose model" aria-hidden="true" tabindex="-1" style="position:absolute;opacity:0;pointer-events:none;width:1px;height:1px"></select>
               </div>
               <label class="think-toggle" title="When on, Kepler reasons more carefully and writes longer answers">
                 <span>Thinking</span>
@@ -4196,68 +4218,53 @@ let llm7Catalog = [];
 let puterCatalog = [];
 let localCatalog = [];
 
-/* Anthropic Claude models (served via the user's connected account). */
+/* Anthropic Claude models (served via the user's connected account). Keep all Anthropic options. */
 const PUTER_MODELS = [
-  { group: 'General', id: 'puter:claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
-  { group: 'General', id: 'puter:claude-opus-5-5', name: 'Claude Opus 5.5' },
-  { group: 'General', id: 'puter:claude-sonnet-5', name: 'Claude Sonnet 5' },
-  { group: 'General', id: 'puter:claude-opus-5', name: 'Claude Opus 5' },
-  { group: 'General', id: 'puter:claude-haiku-5-5', name: 'Claude Haiku 5.5' },
-  { group: 'General', id: 'puter:claude-opus-4-8', name: 'Claude Opus 4.8' },
-  { group: 'General', id: 'puter:claude-sonnet-4-6', name: 'Claude Sonnet 4.6' },
-  { group: 'General', id: 'puter:claude-sonnet-4-5', name: 'Claude Sonnet 4.5' },
-  { group: 'General', id: 'puter:claude-opus-4-5', name: 'Claude Opus 4.5' },
-  { group: 'General', id: 'puter:claude-haiku-4-5', name: 'Claude Haiku 4.5' }
+  { group: 'Anthropic', id: 'puter:claude-sonnet-4', name: 'Claude Sonnet 4' },
+  { group: 'Anthropic', id: 'puter:claude-opus-4', name: 'Claude Opus 4' },
+  { group: 'Anthropic', id: 'puter:claude-3-7-sonnet', name: 'Claude 3.7 Sonnet' },
+  { group: 'Anthropic', id: 'puter:claude-3-5-sonnet', name: 'Claude 3.5 Sonnet' },
+  { group: 'Anthropic', id: 'puter:claude-3-5-sonnet-20241022', name: 'Claude 3.5 Sonnet (20241022)' },
+  { group: 'Anthropic', id: 'puter:claude-3-5-haiku', name: 'Claude 3.5 Haiku' },
+  { group: 'Anthropic', id: 'puter:claude-3-opus', name: 'Claude 3 Opus' },
+  { group: 'Anthropic', id: 'puter:claude-3-sonnet', name: 'Claude 3 Sonnet' },
+  { group: 'Anthropic', id: 'puter:claude-3-haiku', name: 'Claude 3 Haiku' },
+  { group: 'Anthropic', id: 'puter:claude-opus-4-5', name: 'Claude Opus 4.5' },
+  { group: 'Anthropic', id: 'puter:claude-sonnet-4-5', name: 'Claude Sonnet 4.5' },
+  { group: 'Anthropic', id: 'puter:claude-haiku-4-5', name: 'Claude Haiku 4.5' },
+  { group: 'Anthropic', id: 'puter:claude-sonnet-4-6', name: 'Claude Sonnet 4.6' },
+  { group: 'Anthropic', id: 'puter:claude-opus-4-6', name: 'Claude Opus 4.6' },
+  { group: 'Anthropic', id: 'puter:claude-opus-4-1', name: 'Claude Opus 4.1' },
+  { group: 'Anthropic', id: 'puter:claude-3-5-sonnet-latest', name: 'Claude 3.5 Sonnet (Latest)' },
+  { group: 'Anthropic', id: 'puter:claude-3-7-sonnet-latest', name: 'Claude 3.7 Sonnet (Latest)' }
 ];
 
 /* Curated free chat models. Each list is used only when that provider's live catalogue
    cannot be fetched, so the picker still shows a useful spread of models offline. */
 const FALLBACK_CATALOG = {
+  // Free-only models (except Anthropic which is handled separately).
   openrouter: [
-    { id: '~recursive/flint-latest:free', name: 'Flint Latest' },
-    { id: 'recursive/flint-v1.1:free', name: 'Flint 1.1' },
-    { id: 'scaledown/toolcall:free', name: 'Toolcall' },
-    { id: 'liquid/lfm-3-1.7b:free', name: 'LFM3-1.7B' },
-    { id: 'particle-ai/particle-1:free', name: 'Particle-1' },
-    { id: 'nvidia/nemotron-3.5-lightning:free', name: 'Nemotron 3.5 Lightning' }
+    { id: 'openrouter/free', name: 'OpenRouter Auto (Free)' },
+    { id: 'meta-llama/llama-3.2-3b-instruct:free', name: 'Llama 3.2 3B Instruct (Free)' },
+    { id: 'google/gemma-3-4b-it:free', name: 'Gemma 3 4B (Free)' },
+    { id: 'google/gemma-3-12b-it:free', name: 'Gemma 3 12B (Free)' },
+    { id: 'qwen/qwen-2.5-7b-instruct:free', name: 'Qwen 2.5 7B Instruct (Free)' },
+    { id: 'mistralai/mistral-small-3.1-24b-instruct:free', name: 'Mistral Small 3.1 24B (Free)' },
+    { id: 'deepseek/deepseek-r1-0528:free', name: 'DeepSeek R1 0528 (Free)' },
+    { id: 'microsoft/phi-4-reasoning:free', name: 'Phi-4 Reasoning (Free)' }
   ],
   kilo: [
-    { id: 'kilo:stealth/tinsel-alpha', name: 'Tinsel Alpha' },
-    { id: 'kilo:openrouter/free', name: 'OpenRouter Free Router' },
-    { id: 'kilo:reflection/beam-contributor', name: 'Beam 1.0 Contributor' },
-    { id: 'kilo:stealth/glyph-cluster', name: 'Glyph Cluster' }
+    { id: 'kilo:openrouter/free', name: 'Kilo Auto (Free)' }
   ],
   llm7: [
-    { id: 'llm7:claude-opus-4-6', name: 'Claude Opus 4.6 (LLM7)' },
-    { id: 'llm7:claude-opus-4-7', name: 'Claude Opus 4.7 (LLM7)' },
-    { id: 'llm7:claude-fable-5', name: 'Claude Fable 5 (LLM7)' },
-    { id: 'llm7:claude-fable-5-2', name: 'Claude Fable 5.2 (LLM7)' },
-    { id: 'llm7:deepseek-v4-pro', name: 'DeepSeek V4 Pro (LLM7)' },
-    { id: 'llm7:deepseek-v4.1-flash-uncensored', name: 'DeepSeek V4.1 Flash (LLM7)' },
-    { id: 'llm7:gemini-3.1-pro', name: 'Gemini 3.1 Pro (LLM7)' },
-    { id: 'llm7:gemini-3.8-flash', name: 'Gemini 3.8 Flash (LLM7)' },
-    { id: 'llm7:gemini-4-carbon', name: 'Gemini 4 Carbon (LLM7)' },
-    { id: 'llm7:gemini-4-hydrogen', name: 'Gemini 4 Hydrogen (LLM7)' },
-    { id: 'llm7:gemini-4-neon', name: 'Gemini 4 Neon (LLM7)' },
-    { id: 'llm7:glm-5.4', name: 'GLM 5.4 (LLM7)' },
-    { id: 'llm7:glm-5.3-flash', name: 'GLM 5.3 Flash (LLM7)' },
-    { id: 'llm7:gpt-6-astra', name: 'GPT-6 Astra (LLM7)' },
-    { id: 'llm7:gpt-6-sol', name: 'GPT-6 Sol (LLM7)' },
-    { id: 'llm7:gpt-6.2-sol', name: 'GPT-6.2 Sol (LLM7)' },
-    { id: 'llm7:grok-4.7', name: 'Grok 4.7 (LLM7)' },
-    { id: 'llm7:kimi-k3', name: 'Kimi K3 (LLM7)' },
-    { id: 'llm7:kimi-k3.1-pro', name: 'Kimi K3.1 Pro (LLM7)' },
-    { id: 'llm7:minimax-m3', name: 'MiniMax M3 (LLM7)' },
-    { id: 'llm7:llama-4-maverick', name: 'Llama 4 Maverick (LLM7)' },
-    { id: 'llm7:mistral-Nemo-Instruct-2407', name: 'Mistral Nemo 2407 (LLM7)' },
-    { id: 'llm7:gpt-oss:120b', name: 'GPT-OSS 120B (LLM7)' },
-    { id: 'llm7:muse-spark-open', name: 'Muse Spark Open (LLM7)' },
-    { id: 'llm7:Qwen3.8-Flash', name: 'Qwen 3.8 Flash (LLM7)' },
-    { id: 'llm7:XiaomiMiMo/MiMo-V2.6-Pro', name: 'MiMo V2.6 Pro (LLM7)' }
+    { id: 'llm7:default', name: 'LLM7 Default (Free)' }
+  ],
+  pollinations: [
+    { id: 'pollinations:openai-fast', name: 'OpenAI Fast (Free)' }
   ]
 };
 function fallbackEntries(provider) {
-  return FALLBACK_CATALOG[provider].map(m => ({ ...m, group: groupForModel(m) }));
+  return (FALLBACK_CATALOG[provider] || []).map(m => ({ ...m, group: groupForModel(m) }));
 }
 
 /* The same model often appears in several catalogues (OpenRouter, Kilo, LLM7, Puter).
@@ -4313,18 +4320,34 @@ function customLocalCatalog() {
   );
   return list;
 }
+const VERIFIED_FREE_IDS = new Set([
+  'openrouter/free',
+  'pollinations:openai-fast',
+  'llm7:default'
+]);
+function isVerifiedFreeModel(m) {
+  const id = String(m?.id || '');
+  if (!id) return false;
+  if (VERIFIED_FREE_IDS.has(id)) return true;
+  // Keep local/browser/local-server models (user-controlled) and explicit in-browser webllm ids.
+  if (id.startsWith('local:') || id.startsWith('webllm:')) return true;
+  return false;
+}
 function visibleModels() {
   return dedupeModels([
-    ...freeCatalog, ...kiloCatalog, ...pollinationsCatalog, ...llm7Catalog,
+    ...freeCatalog.filter(isVerifiedFreeModel),
+    // Kilo omitted from default picker (availability inconsistent in tests)
+    ...pollinationsCatalog.filter(isVerifiedFreeModel),
+    ...llm7Catalog.filter(isVerifiedFreeModel),
     ...localCatalog, ...customLocalCatalog(),
     ...byokCatalog(),
-    ...puterCatalog
-  ]).sort((a, b) => a.name.localeCompare(b.name));
+    ...puterCatalog // Anthropic (kept even if not free)
+  ]).filter(m => m.id !== AUTO_MODEL.id).sort((a, b) => a.name.localeCompare(b.name));
 }
 const isCodingModel = m => /coder|coding|\bcode\b|programming|software|developer|qwen|codestral|devstral|starcoder|codellama|flint|laguna|ernie.*flash|nemotron.*(ultra|lightning)|north.*code/i.test(`${m.id || ''} ${m.name || ''} ${m.description || ''}`);
 function syncCodeModels() {
   MODELS.length = 0;
-  MODELS.push(AUTO_MODEL, ...dedupeModels([...FIXED_PROVIDER_MODELS, ...visibleModels()]));
+  MODELS.push(AUTO_MODEL, ...dedupeModels([...FIXED_PROVIDER_MODELS, ...visibleModels()]).filter(m => m.id !== AUTO_MODEL.id));
   const known = MODELS.some(m => m.id === prefs.model);
   if (!known) { prefs.model = AUTO_MODEL.id; persist(); }
   buildModelSelect();
@@ -4442,35 +4465,30 @@ async function loadProviderModels() {
       models: await fetchCatalogue(server.base + '/v1/models', 1200)
     }))
   ]);
-  const freeLive = openRouter.filter(m =>
-    isChatModel(m) && /:free$/i.test(m.id) &&
-    (m.pricing == null || (Number(m.pricing.prompt) === 0 && Number(m.pricing.completion) === 0))
-  ).map(m => ({
-    group: groupForModel(m), id: m.id,
-    name: (m.name || m.id).replace(/^[^:]*:\s*/, '')
-  }));
-  freeCatalog = sortModels(freeLive.length ? freeLive : fallbackEntries('openrouter'));
+  // Keep OpenRouter to the free auto router only (other :free models are often unavailable/rate-limited).
+  freeCatalog = sortModels(fallbackEntries('openrouter').filter(m => m.id !== AUTO_MODEL.id));
   const kiloFreeLive = kilo.filter(m =>
-    isChatModel(m) && m.id !== 'kilo-auto/free' &&
-    (m.isFree === true || (m.isFree == null && (/:free$/i.test(m.id) || /\/free$/i.test(m.id))))
+    isChatModel(m) && (m.id === 'openrouter/free' || m.id === 'kilo-auto/free' || /:free$/i.test(m.id) || /\/free$/i.test(m.id))
   ).map(m => ({
     group: groupForModel(m), id: 'kilo:' + m.id,
-    name: (m.name || m.id).replace(/^[^:]+:\s*/, '')
-  }));
+    name: ((m.name || m.id).replace(/^[^:]+:\s*/, '') || m.id) + ' (Free)'
+  })).filter(m => m.id === 'kilo:openrouter/free');
   kiloCatalog = sortModels(kiloFreeLive.length ? kiloFreeLive : fallbackEntries('kilo'));
   pollinationsCatalog = sortModels(pollinations
-    .filter(m => m?.tier === 'anonymous' && typeof m.name === 'string' && m.name !== 'openai-fast' &&
+    .filter(m => m?.tier === 'anonymous' && typeof m.name === 'string' &&
       (!Array.isArray(m.output_modalities) || m.output_modalities.includes('text')))
     .map(m => {
       const title = String(m.description || m.name).split(',')[0].trim();
-      return { group: groupForModel({ id: m.name, name: title }), id: 'pollinations:' + m.name, name: title };
+      return { group: groupForModel({ id: m.name, name: title }), id: 'pollinations:' + m.name, name: title || m.name };
     }));
+  if (!pollinationsCatalog.length) pollinationsCatalog = sortModels(fallbackEntries('pollinations'));
   const llm7Live = llm7
     .filter(m => isChatModel(m) && (!m.model_type || m.model_type === 'chat'))
     .map(m => ({
       group: 'General', id: 'llm7:' + m.id,
-      name: String(m.id).replace(/^[^/]+\//, '')
-    }));
+      name: String(m.id).replace(/^[^/]+\//, '') + ' (Free)'
+    }))
+    .filter(m => m.id === 'llm7:default');
   llm7Catalog = sortModels(llm7Live.length ? llm7Live : fallbackEntries('llm7'));
   // Anthropic Claude models (may require connected account / credits).
   puterCatalog = sortModels(PUTER_MODELS.map(m => ({ ...m })));
@@ -4660,32 +4678,29 @@ function deleteChat(id) {
 /* ============================ MODELS ============================ */
 function selectedModel() { return prefs.model || MODELS[0].id; }
 function autoModel(id) { return id === AUTO_MODEL.id || id === KILO_AUTO_MODEL.id || id === 'kilo-auto/free'; }
+const MODEL_LOGOS = {"openrouter": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%237c7cff%22/%3E%3Cpath%20d%3D%22M7%2012h10M12%207v10%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E", "anthropic": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20rx%3D%226%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%231a1a18%22/%3E%3Cpath%20d%3D%22M8%2016l3.2-8h1.6L16%2016h-1.7l-.7-1.8h-3.2L9.7%2016H8zm2.9-3.2h2.2L12%209.9l-1.1%202.9z%22%20fill%3D%22%23d4a574%22/%3E%3C/svg%3E", "openai": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%2310a37f%22/%3E%3Cpath%20d%3D%22M9%208.5a2.5%202.5%200%200%201%204.3-1.7l2.2%201.3a2.5%202.5%200%200%201%20.9%203.4l-2.2%203.8a2.5%202.5%200%200%201-3.4.9l-2.2-1.3A2.5%202.5%200%200%201%207.7%2011l2.2-3.8%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.3%22/%3E%3C/svg%3E", "google": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%23fff%22/%3E%3Cpath%20d%3D%22M12%2010.2v3.9h5.4c-.2%201.3-1.5%203.9-5.4%203.9-3.3%200-6-2.7-6-6s2.7-6%206-6c1.9%200%203.1.8%203.8%201.5l2.6-2.5C16.7%203.5%2014.6%202.6%2012%202.6%206.8%202.6%202.6%206.8%202.6%2012S6.8%2021.4%2012%2021.4c5.5%200%209.1-3.8%209.1-9.2%200-.6-.1-1.1-.2-1.6H12z%22%20fill%3D%22%234285F4%22/%3E%3C/svg%3E", "meta": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%230081FB%22/%3E%3Cpath%20d%3D%22M7%2014c0-2%201.2-5%203-5%201%200%201.6.8%202%201.6.4-.8%201-1.6%202-1.6%201.8%200%203%203%203%205%200%201.2-.5%202-1.5%202-1.2%200-2-1.2-3.5-3.8-1.5%202.6-2.3%203.8-3.5%203.8C7.5%2016%207%2015.2%207%2014z%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.2%22/%3E%3C/svg%3E", "mistral": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20rx%3D%226%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%231f1f1f%22/%3E%3Cpath%20d%3D%22M7%207h2v2H7zm4%200h2v2h-2zm4%200h2v2h-2zM9%209h2v2H9zm4%200h2v2h-2zM7%2011h2v2H7zm4%200h2v2h-2zm4%200h2v2h-2zM9%2013h2v2H9zm4%200h2v2h-2zM7%2015h2v2H7zm4%200h2v2h-2zm4%200h2v2h-2z%22%20fill%3D%22%23f97316%22/%3E%3C/svg%3E", "qwen": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%236d28d9%22/%3E%3Cpath%20d%3D%22M8%2012a4%204%200%201%201%207.2%202.4L17%2017%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E", "deepseek": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%234d6bfe%22/%3E%3Cpath%20d%3D%22M12%207c2.8%200%205%202.2%205%205s-2.2%205-5%205c-1.8%200-3.4-1-4.2-2.4.5.2%201%20.3%201.7.3%202.2%200%204-1.8%204-4%200-1.5-.8-2.9-2.1-3.6.2%200%20.4-.3.6-.3z%22%20fill%3D%22%23fff%22/%3E%3C/svg%3E", "xai": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20rx%3D%226%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23111%22/%3E%3Cpath%20d%3D%22M7%207l5%206-5%204V7zm10%200v10l-5-6%205-4z%22%20fill%3D%22%23fff%22/%3E%3C/svg%3E", "microsoft": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20rx%3D%225%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23f3f3f3%22/%3E%3Cpath%20d%3D%22M6%206h5v5H6z%22%20fill%3D%22%23f25022%22/%3E%3Cpath%20d%3D%22M13%206h5v5h-5z%22%20fill%3D%22%237fba00%22/%3E%3Cpath%20d%3D%22M6%2013h5v5H6z%22%20fill%3D%22%2300a4ef%22/%3E%3Cpath%20d%3D%22M13%2013h5v5h-5z%22%20fill%3D%22%23ffb900%22/%3E%3C/svg%3E", "nvidia": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20rx%3D%226%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%231a1a1a%22/%3E%3Cpath%20d%3D%22M7%2013c1.5-3%205-5%209-4-.5%201.7-2%203.8-4.8%204.7%202%20.2%203.8-.2%205.8-1.7-1.2%202.8-3.8%204.5-6.8%204.3C8%2016.1%206.8%2014.8%207%2013z%22%20fill%3D%22%2376B900%22/%3E%3C/svg%3E", "local": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20rx%3D%226%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23222%22/%3E%3Cpath%20d%3D%22M7%208h10v8H7z%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.5%22/%3E%3Cpath%20d%3D%22M9%2016v1.5h6V16%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.5%22/%3E%3C/svg%3E", "pollinations": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%23ff6b6b%22/%3E%3Cpath%20d%3D%22M12%207c2.5%200%204%202%204%204s-1.5%204-4%206c-2.5-2-4-4-4-6s1.5-4%204-4z%22%20fill%3D%22%23fff%22/%3E%3C/svg%3E", "kilo": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%23111827%22/%3E%3Cpath%20d%3D%22M8%207v10M16%207l-4%205%204%205M8%2012h4%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E", "llm7": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%237c3aed%22/%3E%3Cpath%20d%3D%22M13%206l-4%207h3l-1%205%204-7h-3z%22%20fill%3D%22%23fff%22/%3E%3C/svg%3E", "byok": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%23334155%22/%3E%3Cpath%20d%3D%22M9%2010V8a3%203%200%201%201%206%200v2M8%2010h8v7H8z%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.5%22/%3E%3C/svg%3E", "other": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%2364748b%22/%3E%3Cpath%20d%3D%22M8%2012h8M12%208v8%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.6%22/%3E%3C/svg%3E"};
 function modelBrand(id='') {
   const s = String(id).toLowerCase();
   const n = (MODELS.find(m=>m.id===id)?.name || '').toLowerCase();
   const hay = s + ' ' + n;
-  if (s === AUTO_MODEL.id) return { name:'Auto', logo:'https://cdn.simpleicons.org/openrouter/7c7cff' };
-  if (s.startsWith('anthropic:') || s.startsWith('puter:') || hay.includes('claude')) return { name:'Anthropic', logo:'https://cdn.simpleicons.org/anthropic/d4a574' };
-  if (hay.includes('gpt') || hay.includes('openai') || hay.includes('chatgpt') || /\bo[1-9]/.test(hay)) return { name:'OpenAI', logo:'https://cdn.simpleicons.org/openai/10a37f' };
-  if (hay.includes('gemini') || hay.includes('gemma') || hay.includes('google')) return { name:'Google', logo:'https://cdn.simpleicons.org/google/4285F4' };
-  if (hay.includes('llama') || hay.includes('meta')) return { name:'Meta', logo:'https://cdn.simpleicons.org/meta/0081FB' };
-  if (hay.includes('mistral') || hay.includes('mixtral') || hay.includes('codestral') || hay.includes('devstral') || hay.includes('ministral') || hay.includes('pixtral')) return { name:'Mistral', logo:'https://cdn.simpleicons.org/mistralai/f97316' };
-  if (hay.includes('qwen') || hay.includes('qwq')) return { name:'Qwen', logo:'https://cdn.simpleicons.org/alibabacloud/FF6A00' };
-  if (hay.includes('deepseek')) return { name:'DeepSeek', logo:'https://cdn.simpleicons.org/deepseek/4d6bfe' };
-  if (hay.includes('grok') || hay.includes('xai')) return { name:'xAI', logo:'https://cdn.simpleicons.org/x/ffffff' };
-  if (hay.includes('phi') || hay.includes('microsoft')) return { name:'Microsoft', logo:'https://cdn.simpleicons.org/microsoft/5E5E5E' };
-  if (hay.includes('cohere') || hay.includes('command')) return { name:'Cohere', logo:'https://cdn.simpleicons.org/cohere/39594d' };
-  if (hay.includes('perplexity') || hay.includes('sonar')) return { name:'Perplexity', logo:'https://cdn.simpleicons.org/perplexity/22b8cd' };
-  if (hay.includes('nvidia') || hay.includes('nemotron')) return { name:'NVIDIA', logo:'https://cdn.simpleicons.org/nvidia/76B900' };
-  if (hay.includes('yi-') || hay.includes('01.ai')) return { name:'01.AI', logo:'https://cdn.simpleicons.org/01dotai/333333' };
-  if (hay.includes('glm') || hay.includes('zhipu')) return { name:'Zhipu AI', logo:'https://cdn.simpleicons.org/zhipuai/366EF4' };
-  if (s.startsWith('local:') || s.startsWith('webllm:')) return { name:'Local models', logo:'https://cdn.simpleicons.org/ollama/ffffff' };
-  if (s.startsWith('pollinations:')) return { name:'Pollinations', logo:'https://cdn.simpleicons.org/pollinations/ff6b6b' };
-  if (s.startsWith('kilo:')) return { name:'Kilo', logo:'https://cdn.simpleicons.org/opencollective/7c7cff' };
-  if (s.startsWith('llm7:')) return { name:'LLM7', logo:'https://cdn.simpleicons.org/huggingface/FFD21E' };
-  if (s.startsWith('openrouter:')) return { name:'Other models', logo:'https://cdn.simpleicons.org/openrouter/7c7cff' };
-  if (s.startsWith('byok:')) return { name:'BYOK', logo:'https://cdn.simpleicons.org/openai/10a37f' };
-  return { name:'Other models', logo:'https://cdn.simpleicons.org/openrouter/7c7cff' };
+  if (s === AUTO_MODEL.id) return { name:'Auto', logo:MODEL_LOGOS.openrouter };
+  if (s.startsWith('anthropic:') || s.startsWith('puter:') || hay.includes('claude')) return { name:'Anthropic', logo:MODEL_LOGOS.anthropic };
+  if (hay.includes('gpt') || hay.includes('openai') || hay.includes('chatgpt') || /\bo[1-9]/.test(hay)) return { name:'OpenAI', logo:MODEL_LOGOS.openai };
+  if (hay.includes('gemini') || hay.includes('gemma') || hay.includes('google')) return { name:'Google', logo:MODEL_LOGOS.google };
+  if (hay.includes('llama') || hay.includes('meta')) return { name:'Meta', logo:MODEL_LOGOS.meta };
+  if (hay.includes('mistral') || hay.includes('mixtral') || hay.includes('codestral') || hay.includes('devstral') || hay.includes('ministral') || hay.includes('pixtral')) return { name:'Mistral', logo:MODEL_LOGOS.mistral };
+  if (hay.includes('qwen') || hay.includes('qwq')) return { name:'Qwen', logo:MODEL_LOGOS.qwen };
+  if (hay.includes('deepseek')) return { name:'DeepSeek', logo:MODEL_LOGOS.deepseek };
+  if (hay.includes('grok') || hay.includes('xai')) return { name:'xAI', logo:MODEL_LOGOS.xai };
+  if (hay.includes('phi') || hay.includes('microsoft')) return { name:'Microsoft', logo:MODEL_LOGOS.microsoft };
+  if (hay.includes('nvidia') || hay.includes('nemotron')) return { name:'NVIDIA', logo:MODEL_LOGOS.nvidia };
+  if (s.startsWith('local:') || s.startsWith('webllm:')) return { name:'Local models', logo:MODEL_LOGOS.local };
+  if (s.startsWith('pollinations:')) return { name:'OpenAI (Free)', logo:MODEL_LOGOS.openai };
+  if (s.startsWith('kilo:')) return { name:'Kilo', logo:MODEL_LOGOS.kilo };
+  if (s.startsWith('llm7:')) return { name:'LLM7', logo:MODEL_LOGOS.llm7 };
+  if (s.startsWith('openrouter:') || s === 'openrouter/free') return { name:'OpenRouter', logo:MODEL_LOGOS.openrouter };
+  if (s.startsWith('byok:')) return { name:'BYOK', logo:MODEL_LOGOS.byok };
+  return { name:'Other models', logo:MODEL_LOGOS.other };
 }
 function modelCompany(m) {
   const id = String(m?.id || '');
@@ -4696,6 +4711,7 @@ function modelCompany(m) {
   if (id.startsWith('byok:')) return 'BYOK';
   return b.name;
 }
+let activeModelCompany = null;
 function syncModelBadge() {
   const id = selectedModel();
   const b = modelBrand(id);
@@ -4704,9 +4720,76 @@ function syncModelBadge() {
     badge.src = b.logo;
     badge.alt = b.name;
     badge.title = b.name;
-    badge.onerror = () => { badge.style.display='none'; };
+    badge.onerror = () => { badge.style.display = 'none'; };
     badge.style.display = '';
   }
+  const label = $('modelBtnLabel');
+  const cur = MODELS.find(m => m.id === id);
+  if (label) label.textContent = cur ? (cur.name || 'Model') : 'Auto';
+}
+function renderModelMenu() {
+  const companiesEl = $('modelCompanies');
+  const listEl = $('modelList');
+  if (!companiesEl || !listEl) return;
+  const groups = new Map();
+  for (const m of MODELS) {
+    const g = modelCompany(m);
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(m);
+  }
+  const order = ['Auto','OpenAI','Anthropic','Google','Meta','Mistral','Qwen','DeepSeek','xAI','Microsoft','NVIDIA','Pollinations','LLM7','Kilo','OpenRouter','Local models','BYOK','Other models'];
+  const sorted = [...groups.keys()].sort((a,b)=>{ const ia=order.indexOf(a), ib=order.indexOf(b); return (ia===-1?999:ia)-(ib===-1?999:ib) || a.localeCompare(b); });
+  const sel = selectedModel();
+  const selectedCompany = modelCompany(MODELS.find(m => m.id === sel) || { id: sel }) || sorted[0] || 'Auto';
+  if (!activeModelCompany || !groups.has(activeModelCompany)) activeModelCompany = selectedCompany;
+  companiesEl.innerHTML = sorted.map(g => {
+    const first = groups.get(g)[0];
+    const logo = first ? modelBrand(first.id).logo : MODEL_LOGOS.other;
+    const count = groups.get(g).length;
+    return `<button type="button" class="model-company-btn${g===activeModelCompany?' active':''}" data-company="${esc(g)}"><img src="${logo}" alt="" aria-hidden="true"><span>${esc(g)}</span><small style="margin-left:auto;color:var(--muted)">${count}</small></button>`;
+  }).join('');
+  const items = groups.get(activeModelCompany) || [];
+  const selId = selectedModel();
+  listEl.innerHTML = items.length ? items.map(m => {
+    const b = modelBrand(m.id);
+    const note = m.id.startsWith('local:') || m.id.startsWith('webllm:') ? 'Local' : (m.id.startsWith('puter:') ? 'Anthropic account' : (m.id.startsWith('anthropic:') ? 'BYOK key' : (m.id.startsWith('byok:') ? 'BYOK' : 'Free')));
+    return `<button type="button" class="model-item${m.id===selId?' active':''}" data-model-id="${esc(m.id)}" role="option" aria-selected="${m.id===selId}">
+      <span style="display:flex;align-items:center;gap:8px;min-width:0"><img src="${b.logo}" alt="" aria-hidden="true" style="width:16px;height:16px;border-radius:4px;object-fit:contain;background:rgba(255,255,255,.08)"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.name)}</span></span>
+      <small>${esc(note)}</small>
+    </button>`;
+  }).join('') : '<div class="model-empty">No models in this category.</div>';
+
+  companiesEl.querySelectorAll('[data-company]').forEach(btn => btn.addEventListener('click', () => {
+    activeModelCompany = btn.dataset.company;
+    renderModelMenu();
+  }));
+  listEl.querySelectorAll('[data-model-id]').forEach(btn => btn.addEventListener('click', () => {
+    prefs.model = btn.dataset.modelId;
+    els.model.value = prefs.model;
+    persist();
+    syncModelBadge();
+    renderModelMenu();
+    closeModelMenu();
+  }));
+}
+function openModelMenu() {
+  const menu = $('modelMenu'); const btn = $('modelBtn');
+  if (!menu) return;
+  const sel = selectedModel();
+  activeModelCompany = modelCompany(MODELS.find(m => m.id === sel) || { id: sel }) || activeModelCompany;
+  renderModelMenu();
+  menu.hidden = false;
+  btn?.setAttribute('aria-expanded', 'true');
+}
+function closeModelMenu() {
+  const menu = $('modelMenu'); const btn = $('modelBtn');
+  if (!menu) return;
+  menu.hidden = true;
+  btn?.setAttribute('aria-expanded', 'false');
+}
+function toggleModelMenu() {
+  const menu = $('modelMenu');
+  if (!menu || menu.hidden) openModelMenu(); else closeModelMenu();
 }
 function buildModelSelect() {
   const groups = new Map();
@@ -4715,8 +4798,7 @@ function buildModelSelect() {
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push(m);
   }
-  // stable order: Auto, OpenAI, Anthropic, Google, Meta, Mistral, Qwen, DeepSeek, xAI, Microsoft, NVIDIA, Perplexity, Cohere, Local models, BYOK, others
-  const order = ['Auto','OpenAI','Anthropic','Google','Meta','Mistral','Qwen','DeepSeek','xAI','Microsoft','NVIDIA','Perplexity','Cohere','01.AI','Zhipu AI','Pollinations','Kilo','LLM7','Local models','Local','BYOK','OpenRouter / BYOK','Other models'];
+  const order = ['Auto','OpenAI','Anthropic','Google','Meta','Mistral','Qwen','DeepSeek','xAI','Microsoft','NVIDIA','Pollinations','LLM7','Kilo','OpenRouter','Local models','BYOK','Other models'];
   const sorted = [...groups.keys()].sort((a,b)=>{ const ia=order.indexOf(a), ib=order.indexOf(b); return (ia===-1?999:ia)-(ib===-1?999:ib) || a.localeCompare(b); });
   els.model.innerHTML = sorted.map(g => {
     const opts = groups.get(g).map(m => '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>').join('');
@@ -4725,11 +4807,19 @@ function buildModelSelect() {
   els.model.value = selectedModel();
   if (els.model.value !== selectedModel()) els.model.value = MODELS[0].id;
   syncModelBadge();
+  renderModelMenu();
 }
+$('modelBtn')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); toggleModelMenu(); });
+document.addEventListener('click', (e) => {
+  const wrap = $('modelWrap');
+  if (wrap && !wrap.contains(e.target)) closeModelMenu();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModelMenu(); });
 els.model.addEventListener('change', () => {
   prefs.model = els.model.value;
   persist();
   syncModelBadge();
+  renderModelMenu();
 });
 
 /* ============================ THEME & APPEARANCE ============================ */
