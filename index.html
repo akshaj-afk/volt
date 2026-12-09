@@ -4040,7 +4040,7 @@ function buildSystemPromptCore() {
     ? `\n\nResponse mode: Thinking is ON. Reason briefly when it helps, then answer. Keep hidden reasoning short.`
     : `\n\nResponse mode: Thinking is OFF. Do not reason, plan, or write a preamble. Answer immediately in as few words as the question needs, unless the user asks for detail.`;
   p += hasProjectFolder
-    ? `\n\nProject file edits: EDIT existing files, never recreate them. Never output a complete copy of an existing file and never rewrite a file to change part of it. Use one fenced block per file, labelled \`\`\`edit path/to/file.ext, holding one or more SEARCH/REPLACE blocks in exactly this form:\n<<<<<<< SEARCH\nexact lines copied from the file\n=======\nthe new lines\n>>>>>>> REPLACE\nRules: SEARCH must be copied character for character from the file you were given (same indentation, and without any \"N| \" line-number prefixes) and must match exactly one place, so add one or two unchanged neighbouring lines when the text could repeat. Keep each block small: only the lines that change plus minimal context. To delete lines, leave REPLACE empty. To insert, SEARCH an anchor line and repeat it in REPLACE with the new lines added. Use several blocks for several separate changes, in the order they appear in the file. Never use \"...\", \"rest unchanged\" or similar placeholders. Add a new file only when the project truly needs one; put only that new file's complete contents in a separately named code block.`
+    ? `\n\nProject file edits: EDIT existing files, never recreate them. Never output a complete copy of an existing file and never rewrite a file to change part of it. Use one fenced block per file, labelled \`\`\`edit path/to/file.ext, holding one or more SEARCH/REPLACE blocks in exactly this form:\n<<<<<<< SEARCH\nexact lines copied from the file\n=======\nthe new lines\n>>>>>>> REPLACE\nRules: SEARCH must be copied character for character from the file you were given (same indentation, and without any \"N| \" line-number prefixes) and must match exactly one place, so add one or two unchanged neighbouring lines when the text could repeat. Keep each block small: only the lines that change plus minimal context. To delete lines, leave REPLACE empty. To insert, SEARCH an anchor line and repeat it in REPLACE with the new lines added. Use several blocks for several separate changes, in the order they appear in the file. Never use \"...\", \"rest unchanged\" or similar placeholders. Add a new file only when the project truly needs one; put only that new file's complete contents in a separately named code block.\n\nFor UI or theme changes (colors, red/black, dark mode, etc.): change only the CSS custom properties in the :root and [data-theme="dark"] blocks. Output a clean fenced edit block. Never dump raw CSS variables or large unfenced text. Example:\n\`\`\`edit index.html\n<<<<<<< SEARCH\n    --bg: #fafaf9;\n    --accent: #4f46e5;\n=======\n    --bg: #0a0a0a;\n    --accent: #e11d48;\n>>>>>>> REPLACE\n\`\`\``
     : `\n\nFiles: Whenever you write code, a script, markup, a config, or any data file, put its full contents in a fenced code block that names the file, for example \`\`\`python app.py, \`\`\`javascript utils.js, or \`\`\`markdown report.md. Every code block is saved as a file the user can download, so always give a real filename and always give complete, runnable contents.`;
   if (!hasProjectFolder) {
     p += `\n\nInterfaces: When the user asks for a standalone app, interface, UI, mock-up, form, dashboard, page, animation, calculator, tool or game, build it as one complete self-contained HTML file (inline CSS and JS, no external assets unless requested) in a fenced \`\`\`html page-name.html block. The app previews live inside the chat window and can be downloaded. Keep it working on the first try: no placeholders or TODOs. Small interactive pieces belong inline in the chat. If a page or app from this conversation already exists and the user asks for a change, return only the changed parts as a unified diff in a \`\`\`diff block with the exact file name, not the whole page again; send the whole file only when asked or when it is brand new.`;
@@ -5215,6 +5215,7 @@ function openMoreMenu(anchor) {
     <button class="pop-item" data-more="model"><span>Choose model</span></button>
     <button class="pop-item" data-more="agent"><span>Agent Mode</span></button>
     <button class="pop-item" data-more="cli"><span>CLI mode</span></button>
+    <button class="pop-item" data-more="theme"><span>Red & black theme</span></button>
     <button class="pop-item" data-more="palette"><span>Command palette</span></button>
   `;
   const r = anchor.getBoundingClientRect();
@@ -5257,6 +5258,12 @@ document.addEventListener('click', e => {
   if (act === 'agent') $('agentBtn')?.click();
   if (act === 'cli') $('cliBtn')?.click();
   if (act === 'palette') $('paletteBtn')?.click();
+  if (act === 'theme') {
+    document.documentElement.dataset.theme = 'redblack';
+    prefs.theme = 'redblack';
+    persist();
+    toast('Red & black theme on');
+  }
 });
 $('modelMenu')?.addEventListener('click', e => {
   e.stopPropagation();
@@ -5291,6 +5298,11 @@ function wantDark() {
   return t === 'system' ? darkQuery.matches : t === 'dark';
 }
 function applyTheme() {
+  if (prefs.theme === 'redblack') {
+    document.documentElement.dataset.theme = 'redblack';
+    els.themeLabel.textContent = 'Red & black';
+    return;
+  }
   const dark = wantDark();
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   els.themeLabel.textContent = dark ? 'Light mode' : 'Dark mode';
@@ -6612,6 +6624,10 @@ if (window.marked) {
 
 function md(text) {
   if (!(window.marked && window.DOMPurify)) return mdFallback(text);
+  // Collapse long unfenced "SEARCH" or CSS-variable dumps so they don't flood the chat
+  if (text.length > 800 && /SEARCH|--bg:|--accent:/.test(text) && !text.includes('```')) {
+    return `<details class="file-src"><summary>Raw edit proposal (collapsed — model output was not a clean edit block)</summary><div class="code"><pre><code>${esc(text.slice(0, 4000))}${text.length > 4000 ? '\n…' : ''}</code></pre></div></details>`;
+  }
   const html = marked.parse(protectMath(text));
   return `<div class="md">${DOMPurify.sanitize(html, { ADD_ATTR: ['target'] })}</div>`;
 }
@@ -11508,6 +11524,41 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && voice.acti
     html:not([data-mode="cli"]) .popover {
       background: var(--surface);
     }
+  }
+</style>
+<style id="kepler-redblack">
+  [data-theme="redblack"] {
+    color-scheme: dark;
+    --bg: #0a0a0a;
+    --sidebar: #111111;
+    --surface: #161616;
+    --surface-2: #1c1c1c;
+    --text: #f5f5f5;
+    --text-2: #d4d4d4;
+    --muted: #a3a3a3;
+    --border: #2a2a2a;
+    --border-strong: #3a3a3a;
+    --hover: #222222;
+    --accent: #e11d48;
+    --accent-rgb: 225, 29, 72;
+    --accent-hover: #be123c;
+    --accent-soft: #3f1d24;
+    --grad: #e11d48;
+    --grad-hover: #be123c;
+    --grad-soft: #3f1d24;
+    --sun: #f43f5e;
+    --code-bg: #111111;
+    --danger: #ef4444;
+  }
+  [data-theme="redblack"] body {
+    background: radial-gradient(900px 500px at 20% -10%, rgba(225, 29, 72, .18), transparent 50%), #0a0a0a;
+  }
+  [data-theme="redblack"] .circle.send {
+    background: linear-gradient(135deg, #e11d48, #be123c);
+  }
+  [data-theme="redblack"] .item.active::before {
+    background: #e11d48;
+    box-shadow: 0 0 10px #e11d48;
   }
 </style>
 <script id="kepler-errors">
