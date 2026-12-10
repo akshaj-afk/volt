@@ -3266,7 +3266,7 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
               <div class="model-wrap" id="modelWrap">
                 <button type="button" class="model-trigger" id="modelBtn" title="Choose model" aria-haspopup="listbox" aria-expanded="false">
                   <span class="model-logo-wrap" id="modelBadgeWrap"></span>
-                  <span class="model-trigger-name" id="modelLabel">Auto</span>
+                  <span class="model-trigger-name" id="modelLabel">GPT 6 Luna</span>
                   <svg class="model-chevron" viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M3 4.5 6 8l3-3.5"/></svg>
                 </button>
                 <div class="model-menu" id="modelMenu" hidden>
@@ -3353,7 +3353,7 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
       <li><a href="https://requesty.ai" target="_blank" rel="noopener">Requesty</a><span>Hosted router across many providers.</span></li>
       <li><a href="https://tokenmix.ai" target="_blank" rel="noopener">TokenMix</a><span>Managed access to many models through one key.</span></li>
       <li><a href="https://developers.cloudflare.com/ai-gateway/" target="_blank" rel="noopener">Cloudflare AI Gateway</a><span>Caching, rate limiting and routing in front of model providers.</span></li>
-      <li><a href="https://puter.com" target="_blank" rel="noopener">Puter</a><span>Connects your own account for Anthropic Claude and more models.</span></li>
+      <li><a href="https://puter.com" target="_blank" rel="noopener">Puter</a><span>Connects your own account for Anthropic Claude and more models. Also powers /image and /speak in chat.</span></li>
       <li><a href="https://mlc.ai/web-llm/" target="_blank" rel="noopener">MLC WebLLM</a><span>Runs small Qwen models inside your browser.</span></li>
       <li><span class="about-name"><a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a> and <a href="https://lmstudio.ai" target="_blank" rel="noopener">LM Studio</a></span><span>Local models on your own computer.</span></li>
       <li><span class="about-name">Cation</span><span>MANEX's own agent.</span></li>
@@ -3447,6 +3447,16 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
       </div>
     </section>
 
+    <section>
+      <div class="set-label">Open API (openapi.com)</div>
+      <p class="set-note">Adds GPT, Claude and Gemini models from openapi.com. Create a token in the openapi.com console (OAuth section) and paste it here. The token is stored only in this browser.</p>
+      <label class="set-field">Open API token<input id="setOpenApiKey" type="password" autocomplete="off" placeholder="Bearer token from console.openapi.com" /></label>
+      <div class="btn-row">
+        <button id="saveOpenApi" type="button">Save Open API</button>
+        <button id="clearOpenApi" type="button">Clear Open API</button>
+      </div>
+      <p class="set-note" id="openApiStatus"></p>
+    </section>
     <section>
       <div class="set-label">BYOK (your own API key)</div>
       <p class="set-note">Use your own provider account. Keys are stored only in this browser and sent only to the selected provider.</p>
@@ -3590,7 +3600,7 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
     <span class="spacer"></span>
     <button id="agentClose" class="icon-btn" aria-label="Close Agent Mode">×</button>
   </div>
-  <div class="agent-context"><span id="agentProjectName">No project selected</span><span id="agentModelName">Auto</span></div>
+  <div class="agent-context"><span id="agentProjectName">No project selected</span><span id="agentModelName">GPT 6 Luna</span></div>
   <div class="agent-layout">
     <aside class="agent-side"><h4>Plan &amp; progress</h4><ol class="agent-plan" id="agentPlan"><li><span class="agent-step-dot">1</span><span>Describe a project task to begin.</span></li></ol></aside>
     <section class="agent-main">
@@ -4129,7 +4139,7 @@ const ICONS = {
 };
 
 // Fallback list. On load, Kepler replaces this with the live model list.
-const AUTO_MODEL = { group: 'General', id: 'openrouter/free', name: 'Auto' };
+const AUTO_MODEL = { group: 'General', id: 'openrouter/free', name: 'GPT 6 Luna' };
 /* Route Kilo requests through Kepler's same-origin function to avoid browser CORS failures. */
 const KILO_GATEWAY_BASE = '/api/kilo?path=';
 const KILO_AUTO_MODEL = {
@@ -4383,6 +4393,190 @@ async function disconnectPuterAccount() {
   }
 }
 /* Streams Anthropic account model text parts into the event format the chat already reads. */
+/* Open API (openapi.com) chat. The service keeps each conversation in a session, so the session id is saved on the chat
+   and later messages continue it. If the session has expired, the earlier messages are sent again as a transcript.
+   Its replies are converted to the same stream shape the other providers use. */
+function openApiResponse(useModel, reqMessages, signal, chat, forceTranscript = false) {
+  const enc = new TextEncoder();
+  const model = useModel.slice('openapi:'.length);
+  const token = String(prefs.openApiKey || '').trim();
+  const textOf = m => typeof m.content === 'string' ? m.content : (m.content || []).filter(x => x.type === 'text').map(x => x.text).join('\n');
+  const hasSystem = reqMessages[0]?.role === 'system';
+  const system = hasSystem ? reqMessages[0].content : '';
+  const history = reqMessages.slice(hasSystem ? 1 : 0, -1);
+  const askText = reqMessages.length ? textOf(reqMessages[reqMessages.length - 1]) : '';
+  const transcript = history.map(m => `${m.role === 'assistant' ? 'Assistant' : 'User'}: ${textOf(m)}`).join('\n\n');
+  const sendOnce = sessionId => {
+    const url = sessionId ? 'https://ai.openapi.com/chat/' + encodeURIComponent(sessionId) : 'https://ai.openapi.com/chat';
+    let message = askText;
+    if (!sessionId) {
+      message = transcript
+        ? `${system}\n\nEarlier in this chat:\n${transcript}\n\nNew message:\n${askText}`
+        : `${system}\n\n${askText}`;
+    }
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, Accept: 'text/event-stream' },
+      body: JSON.stringify({ model, message: clipMiddle(message, 200000), stream: true, answerFormat: 'markdown' }),
+      signal
+    });
+  };
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = obj => controller.enqueue(enc.encode(`data: ${JSON.stringify(obj)}\n\n`));
+      try {
+        /* The saved session only holds this chat's Open API turns. If another provider answered in between, rebuild from the transcript. */
+        const inSync = !!chat && chat.openApiLen === history.length;
+        let r = await sendOnce(!forceTranscript && inSync ? (chat.openApiSession || null) : null);
+        if (!r.ok && chat?.openApiSession) {
+          const detail = await readErrorDetail(r);
+          /* Error 455 (HTTP 404): the session expired after an hour without messages. Start again with the transcript. */
+          if (r.status === 404 || /\b455\b|session not found/i.test(detail)) {
+            chat.openApiSession = null;
+            r = await sendOnce(null);
+          } else {
+            throw new Error(shortReason(r.status, detail));
+          }
+        }
+        if (!r.ok) {
+          const detail = await readErrorDetail(r);
+          throw new Error(shortReason(r.status, detail));
+        }
+        const reader = r.body.getReader();
+        const dec = new TextDecoder();
+        let buf = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let idx;
+          while ((idx = buf.indexOf('\n\n')) >= 0) {
+            const block = buf.slice(0, idx);
+            buf = buf.slice(idx + 2);
+            let ev = 'message';
+            let data = '';
+            for (const line of block.split('\n')) {
+              if (line.startsWith('event:')) ev = line.slice(6).trim();
+              else if (line.startsWith('data:')) data += line.slice(5).trim();
+            }
+            if (!data) continue;
+            let obj;
+            try { obj = JSON.parse(data); } catch { continue; }
+            if (ev === 'delta' && obj.text) send({ choices: [{ delta: { content: obj.text } }] });
+            else if (ev === 'done') {
+              if (chat) {
+                if (forceTranscript) { chat.openApiSession = null; chat.openApiLen = null; }
+                else if (obj.session) {
+                  chat.openApiSession = obj.session;
+                  chat.openApiLen = reqMessages.filter(m => m.role !== 'system').length + 1;
+                }
+                persist();
+              }
+            } else if (ev === 'error') throw new Error(obj.message || ('error ' + obj.error));
+          }
+        }
+        controller.enqueue(enc.encode('data: [DONE]\n\n'));
+      } catch (err) {
+        if (!signal.aborted) send({ error: { message: 'Open API: ' + (err?.message || 'the request failed') } });
+      }
+      controller.close();
+    }
+  });
+  return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+}
+/* Claude fallback. Claude models from Puter and from Open API are paired: whichever one is picked, the other is its
+   fallback. If the chosen provider runs out of credit or quota, even partway through a reply, the answer continues on
+   the other provider from where it stopped. */
+function isClaudeProviderModel(id) {
+  return (String(id).startsWith('puter:') || String(id).startsWith('openapi:')) && /claude/i.test(String(id));
+}
+function claudeCounterpart(id) {
+  const bare = String(id).replace(/^(puter|openapi):/, '');
+  const family = /opus/i.test(bare) ? 'opus' : /haiku/i.test(bare) ? 'haiku' : 'sonnet';
+  const familyDefault = { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' }[family];
+  if (String(id).startsWith('openapi:')) {
+    const puterIds = new Set([...PUTER_MODELS, ...(puterCatalog || [])].map(m => String(m.id).replace(/^puter:/, '')));
+    return 'puter:' + (puterIds.has(bare) ? bare : familyDefault);
+  }
+  return 'openapi:' + (OPENAPI_MODELS.some(m => m.id === bare) ? bare : familyDefault);
+}
+function claudeFallbackReady(id) {
+  if (String(id).startsWith('openapi:')) return !!String(prefs.openApiKey || '').trim();
+  return !!(window.puter?.auth && typeof window.puter.auth.isSignedIn === 'function' && window.puter.auth.isSignedIn());
+}
+/* Errors that mean "switch to the other provider": out of credit, quota or spending cap, rate limits, or a dropped connection. */
+function shouldFallBack(message) {
+  return /credit|quota|insufficient|balance|budget|spending cap|out of funds|payment|rate limit|too many requests|\b402\b|\b429\b|\b45[789]\b|\b46[01]\b|\b61[01]\b|could not be reached|failed to fetch|network/i.test(String(message || ''));
+}
+function claudeWithFallback(useModel, reqMessages, signal, chat) {
+  const enc = new TextEncoder();
+  const fbId = claudeCounterpart(useModel);
+  const fbReady = claudeFallbackReady(fbId);
+  const callProvider = (id, msgs, continuing) => id.startsWith('openapi:')
+    ? openApiResponse(id, msgs, signal, chat, continuing)
+    : puterSSEResponse(id, msgs, signal);
+  const stream = new ReadableStream({
+    async start(controller) {
+      const emit = obj => controller.enqueue(enc.encode(`data: ${JSON.stringify(obj)}\n\n`));
+      const emitText = t => emit({ choices: [{ delta: { content: t } }] });
+      /* Reads one provider's stream, passing text on. Returns {ok} or {error}. */
+      const pump = async (resp, onText) => {
+        const reader = resp.body.getReader();
+        const dec = new TextDecoder();
+        let buf = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let idx;
+          while ((idx = buf.indexOf('\n\n')) >= 0) {
+            const block = buf.slice(0, idx);
+            buf = buf.slice(idx + 2);
+            const line = block.split('\n').find(l => l.startsWith('data:'));
+            if (!line) continue;
+            const data = line.slice(5).trim();
+            if (data === '[DONE]') return { ok: true };
+            let obj;
+            try { obj = JSON.parse(data); } catch { continue; }
+            if (obj.error) return { error: obj.error.message || 'the provider returned an error' };
+            const t = obj.choices?.[0]?.delta?.content;
+            if (t) onText(t);
+          }
+        }
+        return { ok: true };
+      };
+      let partial = '';
+      let result;
+      let failedId = useModel;
+      try {
+        result = await pump(callProvider(useModel, reqMessages, false), t => { partial += t; emitText(t); });
+      } catch (err) {
+        result = { error: err?.message || 'the request failed' };
+      }
+      if (signal.aborted) { controller.close(); return; }
+      if (result.error && shouldFallBack(result.error) && fbReady) {
+        failedId = useModel;
+        emitText(`\n\n_${providerName(useModel)} is out of credit or unavailable, so this reply continues on ${providerName(fbId)}._\n\n`);
+        /* The other provider gets the whole conversation plus what was already written, and continues from there. */
+        const msgs = partial
+          ? [...reqMessages, { role: 'assistant', content: partial }, { role: 'user', content: 'Continue exactly from where your previous reply stopped. Do not repeat anything already written.' }]
+          : reqMessages;
+        try {
+          failedId = fbId;
+          result = await pump(callProvider(fbId, msgs, true), t => emitText(t));
+        } catch (err) {
+          result = { error: err?.message || 'the fallback failed' };
+        }
+      }
+      if (result.error) {
+        emit({ error: { message: `${providerName(failedId)}: ${result.error}` } });
+      }
+      controller.enqueue(enc.encode('data: [DONE]\n\n'));
+      controller.close();
+    }
+  });
+  return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+}
 function puterSSEResponse(id, messages, signal) {
   const enc = new TextEncoder();
   const model = id.slice('puter:'.length);
@@ -4554,6 +4748,23 @@ function dedupeModels(list) {
     return true;
   });
 }
+/* Models offered by openapi.com's chat service (ids as listed in its API spec). */
+const OPENAPI_MODELS = [
+  { id: 'gpt-6-luna', name: 'GPT 6 Luna' },
+  { id: 'gpt-6.1-sol', name: 'GPT 6.1 Sol' },
+  { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+  { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+  { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
+  { id: 'gemini-3.6-flash', name: 'Gemini 3.6 Flash' },
+  { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite' }
+];
+function openApiCatalog() {
+  const hasToken = !!String(prefs.openApiKey || '').trim();
+  /* Claude models are always listed (they fall back to Puter); the others need the Open API token. */
+  return OPENAPI_MODELS
+    .filter(m => hasToken || /claude/i.test(m.id))
+    .map(m => ({ group: /claude/i.test(m.id) ? 'Anthropic' : 'Open API', id: 'openapi:' + m.id, name: m.name + ' (Open API)' }));
+}
 function byokCatalog() {
   const out = [];
   const aKey = String(prefs.anthropicKey || '').trim();
@@ -4589,7 +4800,7 @@ function customLocalCatalog() {
 const PAID_ONLY_MODEL = /claude|opus|sonnet|haiku|fable|mythos/i;
 function isPaidOnlyModel(m) {
   const id = String(m.id || '');
-  if (/^(puter|anthropic|byok|local|webllm):/.test(id)) return false;
+  if (/^(puter|anthropic|byok|local|webllm|openapi):/.test(id)) return false;
   return PAID_ONLY_MODEL.test(`${id} ${m.name || ''}`);
 }
 function visibleModels() {
@@ -4599,6 +4810,7 @@ function visibleModels() {
     ...gatewayCatalog,
     ...localCatalog, ...customLocalCatalog(),
     ...byokCatalog(),
+    ...openApiCatalog(),
     ...puterCatalog
   ].filter(m => !isPaidOnlyModel(m))).sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -4694,6 +4906,21 @@ function wireByokSettings() {
     prefs.anthropicKey = ''; prefs.byokBase = ''; prefs.byokKey = ''; prefs.byokModel = '';
     persist(); syncByokUI(); syncCodeModels();
     toast('BYOK settings cleared.');
+  });
+  const oaField = $('setOpenApiKey'); if (oaField) oaField.value = prefs.openApiKey || '';
+  const oaStatus = $('openApiStatus'); if (oaStatus) oaStatus.textContent = prefs.openApiKey ? 'Open API token saved in this browser.' : '';
+  $('saveOpenApi')?.addEventListener('click', () => {
+    prefs.openApiKey = ($('setOpenApiKey')?.value || '').trim();
+    persist(); syncByokUI(); syncCodeModels();
+    if ($('openApiStatus')) $('openApiStatus').textContent = prefs.openApiKey ? 'Open API token saved in this browser.' : 'No token entered.';
+    toast('Open API settings saved.');
+  });
+  $('clearOpenApi')?.addEventListener('click', () => {
+    prefs.openApiKey = '';
+    if ($('setOpenApiKey')) $('setOpenApiKey').value = '';
+    persist(); syncByokUI(); syncCodeModels();
+    if ($('openApiStatus')) $('openApiStatus').textContent = '';
+    toast('Open API token cleared.');
   });
   $('addLocalModel')?.addEventListener('click', () => {
     const base = ($('setLocalBase')?.value || '').trim().replace(/\/$/, '');
@@ -4812,7 +5039,7 @@ const els = {
 };
 
 let prefs = JSON.parse(localStorage.getItem('volt_prefs') || '{}');
-const PREF_DEFAULTS = { theme: 'dark', size: 'normal', width: 'normal', temp: 1, rate: 1, voice: '', anthropicKey: '', byokBase: '', byokKey: '', byokModel: '', localBase: 'http://localhost:11434', localModel: '' };
+const PREF_DEFAULTS = { theme: 'dark', size: 'normal', width: 'normal', temp: 1, rate: 1, voice: '', anthropicKey: '', openApiKey: '', byokBase: '', byokKey: '', byokModel: '', localBase: 'http://localhost:11434', localModel: '' };
 for (const k in PREF_DEFAULTS) if (prefs[k] === undefined) prefs[k] = PREF_DEFAULTS[k];
 prefs.profile = Object.assign({ name: '', role: '', notes: '' }, prefs.profile);
 if (!Array.isArray(prefs.memory)) prefs.memory = [];
@@ -7247,6 +7474,7 @@ function providerName(model) {
   if (id.startsWith('groq:')) return 'Groq';
   if (id.startsWith('gw:')) return GW_LABELS[id.split(':')[1]] || 'a gateway provider';
   if (id.startsWith('llm7:')) return 'LLM7';
+  if (id.startsWith('openapi:')) return 'Open API';
   if (id.startsWith('puter:')) return 'Puter';
   if (id.startsWith('local:')) return 'Local model';
   if (id === CATION_ID) return 'Cation';
@@ -7262,6 +7490,7 @@ function providerKey(model) {
   if (id.startsWith('groq:')) return 'groq';
   if (id.startsWith('gw:')) return 'gateway:' + id.split(':')[1];
   if (id.startsWith('llm7:')) return 'llm7';
+  if (id.startsWith('openapi:')) return 'openapi';
   if (id.startsWith('puter:')) return 'puter';
   if (id.startsWith('local:')) return 'local';
   if (id === CATION_ID) return 'cation';
@@ -7624,6 +7853,42 @@ function takeChainResult(pick, tgt, requestedModel) {
   return pick.res;
 }
 
+/* Keeps a request inside a size the models accept. Huge pastes, long chats and many images are the usual
+   reason a big task fails, so the oldest turns are dropped first, very long messages are shortened in the
+   middle, and extra images are removed. The newest message is always kept. */
+const CONTEXT_CHAR_BUDGET = 240000;
+const MESSAGE_CHAR_LIMIT = 48000;
+function clipMiddle(s, max) {
+  if (typeof s !== 'string' || s.length <= max) return s;
+  const half = Math.floor(max / 2);
+  return s.slice(0, half) + '\n\n[...part of this text was removed to fit the model input limit...]\n\n' + s.slice(-half);
+}
+function messageWeight(m) {
+  if (typeof m.content === 'string') return m.content.length;
+  return (m.content || []).reduce((n, p) => n + (p.type === 'text' ? (p.text || '').length : (p.image_url?.url || '').length), 0);
+}
+function fitMessages(list) {
+  let sys = null;
+  let msgs = list.slice();
+  if (msgs[0]?.role === 'system') sys = { role: 'system', content: clipMiddle(msgs.shift().content, 60000) };
+  msgs = msgs.map(m => typeof m.content === 'string' ? { ...m, content: clipMiddle(m.content, MESSAGE_CHAR_LIMIT) } : m);
+  let dropped = 0;
+  let total = (sys ? sys.content.length : 0) + msgs.reduce((n, m) => n + messageWeight(m), 0);
+  while (total > CONTEXT_CHAR_BUDGET && msgs.length > 1) {
+    total -= messageWeight(msgs.shift());
+    dropped++;
+  }
+  if (total > CONTEXT_CHAR_BUDGET) {
+    /* Still too big: keep images only on the newest message. */
+    msgs = msgs.map((m, i) => (i === msgs.length - 1 || !Array.isArray(m.content)) ? m
+      : { ...m, content: m.content.filter(p => p.type === 'text') });
+  }
+  if (dropped) {
+    const note = 'Earlier messages in this chat were removed to fit the model input limit. Work only from the messages you can see, and ask the user to restate anything important that is missing.';
+    sys = { role: 'system', content: (sys ? sys.content + '\n\n' : '') + note };
+  }
+  return sys ? [sys, ...msgs] : msgs;
+}
 async function streamInto(assistantMsg, bodyEl, opts = {}) {
   const c = current();
   const tgt = opts.target || assistantMsg;
@@ -7694,7 +7959,7 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
 
   // Calls our own serverless route, which adds the secret key on the server.
   // In-browser Qwen models run on this computer through WebLLM, with no server call.
-  const reqMessages = [{ role: 'system', content: (opts.systemPrompt || buildSystemPrompt()) + webNote }, ...payloadMessages];
+  const reqMessages = fitMessages([{ role: 'system', content: (opts.systemPrompt || buildSystemPrompt()) + webNote }, ...payloadMessages]);
   let res;
   /* When the chosen provider fails (an error status, or no connection), the request moves to another
      provider in the Auto chain. The provider that failed is skipped, and its failure is kept in the list
@@ -7707,16 +7972,25 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
     return out;
   };
   const viaProvider = async (url, body) => {
-    let r;
-    try {
+    const post = () => {
       const s = session();
       const auth = url.startsWith('/api/voice') && s ? { Authorization: 'Bearer ' + s.token } : {};
-      r = await fetch(url, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, auth), body: JSON.stringify(body), signal: ctrl.signal });
-    } catch (err) {
-      if (ctrl.signal.aborted) throw err;
-      return failover({ reason: 'could not be reached' });
+      return fetch(url, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, auth), body: JSON.stringify(body), signal: ctrl.signal });
+    };
+    /* A momentary dropped connection or a 502/503/504 from a gateway is retried once before the next provider. */
+    let r;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        r = await post();
+      } catch (err) {
+        if (ctrl.signal.aborted) throw err;
+        if (attempt < 2) { await new Promise(res => setTimeout(res, 1500)); continue; }
+        return failover({ reason: 'could not be reached' });
+      }
+      if (r.ok) return r;
+      if (attempt < 2 && [502, 503, 504].includes(r.status)) { await new Promise(res => setTimeout(res, 1500)); continue; }
+      break;
     }
-    if (r.ok) return r;
     const detail = await readErrorDetail(r);
     return failover({ reason: shortReason(r.status, detail), status: r.status });
   };
@@ -7737,6 +8011,10 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
     res = await viaProvider('/api/cation', { messages: cationMessages(payloadMessages) });
   } else if (WEBLLM_MODELS[useModel]) {
     res = webllmSSEResponse(useModel, reqMessages, ctrl.signal);
+  } else if (isClaudeProviderModel(useModel)) {
+    res = claudeWithFallback(useModel, reqMessages, ctrl.signal, current());
+  } else if (useModel.startsWith('openapi:')) {
+    res = openApiResponse(useModel, reqMessages, ctrl.signal, current());
   } else if (useModel.startsWith('puter:')) {
     res = puterSSEResponse(useModel, reqMessages, ctrl.signal);
   } else if (useModel.startsWith('kilo:')) {
@@ -8154,6 +8432,127 @@ function requireSignIn() {
   openAuth();
   $('authIntro').textContent = `You have used your ${GUEST_MESSAGE_LIMIT} free messages. Sign in with email to keep chatting.`;
 }
+/* Puter features typed into the chat: /image makes a picture, /speak reads text aloud. */
+async function toDataUrl(src) {
+  if (!src || src.startsWith('data:')) return src;
+  try {
+    const blob = await (await fetch(src)).blob();
+    return await new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result);
+      r.onerror = rej;
+      r.readAsDataURL(blob);
+    });
+  } catch { return src; }
+}
+/* The reply waiting on a Puter sign-in. The sign-in button finishes this same request once the account connects. */
+let puterPending = null;
+/* Image chain: Pollinations first, then Puter (the user's own account), then openapi.com. The server routes hold the
+   Pollinations and openapi.com keys, so users never see or enter them. */
+async function fillImageMessage(assistantMsg, prompt) {
+  const attempts = [];
+  const withTimeout = () => { const c = new AbortController(); setTimeout(() => c.abort(), 90000); return c; };
+  const setImage = (src, provider) => {
+    assistantMsg.content = `![${prompt.replace(/[\[\]]/g, '').slice(0, 120)}](${src})\n\nMade with ${provider}: ${prompt}`;
+  };
+  const viaServer = async (name, url) => {
+    try {
+      const ctrl = withTimeout();
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }), signal: ctrl.signal });
+      if (!r.ok) throw new Error(`status ${r.status}`);
+      const j = await r.json();
+      if (!j?.data) throw new Error('no image came back');
+      return `data:${j.mimeType || 'image/png'};base64,${j.data}`;
+    } catch (err) {
+      attempts.push(`${name}: ${err?.message || 'failed'}`);
+      return null;
+    }
+  };
+
+  const pollinations = await viaServer('Pollinations', '/api/image/pollinations');
+  if (pollinations) return setImage(pollinations, 'Pollinations');
+
+  let puterSignedIn = false;
+  try {
+    const puter = await ensurePuter();
+    puterSignedIn = typeof puter.auth?.isSignedIn === 'function' && puter.auth.isSignedIn();
+  } catch (err) {
+    attempts.push('Puter: ' + puterErr(err));
+  }
+  if (puterSignedIn) {
+    try {
+      const puter = await ensurePuter();
+      const img = await puter.ai.txt2img(prompt);
+      const src = await toDataUrl(img?.src || '');
+      if (!src) throw new Error('no image came back');
+      return setImage(src, 'Puter');
+    } catch (err) {
+      attempts.push('Puter: ' + puterErr(err));
+    }
+  }
+
+  const openapi = await viaServer('Open API', '/api/image/openapi');
+  if (openapi) return setImage(openapi, 'Open API');
+
+  if (!puterSignedIn) {
+    puterPending = { msg: assistantMsg, kind: 'image', arg: prompt };
+    assistantMsg.content = `Pollinations and Open API could not make this picture right now. To try Puter, connect your Puter account first. Puter handles the sign-in, and it may ask you to verify your phone number.\n\n<button type="button" class="textbtn" data-puter-signin>Connect Puter account</button>`;
+    return;
+  }
+  assistantMsg.content = `_Could not make that picture. ${attempts.join(' · ')}_`;
+}
+async function fillPuterMessage(assistantMsg, kind, arg) {
+  if (kind === 'image') return fillImageMessage(assistantMsg, arg);
+  try {
+    const puter = await ensurePuter();
+    const signedIn = typeof puter.auth?.isSignedIn === 'function' && puter.auth.isSignedIn();
+    if (!signedIn) {
+      puterPending = { msg: assistantMsg, kind, arg };
+      assistantMsg.content = `To read this aloud, connect your Puter account first. Puter handles the sign-in, and it may ask you to verify your phone number.\n\n<button type="button" class="textbtn" data-puter-signin>Connect Puter account</button>`;
+      return;
+    }
+    const audio = await puter.ai.txt2speech(arg);
+    assistantMsg.content = 'Reading that aloud.';
+    await audio.play().catch(() => {});
+  } catch (err) {
+    assistantMsg.content = `_Could not finish that Puter request. ${puterErr(err)}_`;
+  }
+}
+async function runPuterCommand(kind, arg, rawText) {
+  els.input.value = ''; autosize();
+  const c = ensureCurrent();
+  const now = Date.now();
+  if (c.messages.length === 0) c.title = titleFor(arg);
+  c.messages.push({ role: 'user', content: rawText, shown: rawText, images: [], ts: now });
+  const assistantMsg = { role: 'assistant', content: '', reasoning: '', ts: now, model: kind === 'speak' ? 'puter:txt2speech' : 'puter:txt2img' };
+  c.messages.push(assistantMsg);
+  c.updated = Date.now();
+  persist();
+  setBusy(true);
+  renderAll();
+  await fillPuterMessage(assistantMsg, kind, arg);
+  setBusy(false);
+  persist();
+  renderAll();
+}
+/* Sign-in button inside a reply: connects Puter, then finishes the waiting request if sign-in worked. */
+document.addEventListener('click', async e => {
+  const btn = e.target.closest('[data-puter-signin]');
+  if (!btn) return;
+  e.stopPropagation();
+  btn.disabled = true;
+  await connectPuterAccount();
+  const waiting = puterPending;
+  if (waiting && puterAccount.signedIn) {
+    puterPending = null;
+    setBusy(true);
+    renderAll();
+    await fillPuterMessage(waiting.msg, waiting.kind, waiting.arg);
+    setBusy(false);
+    persist();
+  }
+  renderAll();
+}, true);
 async function send(text) {
   text = (text ?? els.input.value).trim();
   if (prefs.cli && text.startsWith(':')) {
@@ -8163,7 +8562,19 @@ async function send(text) {
   if (prefs.cli) cliEchoes = [];
   if ((!text && !pending.length) || busy) return;
   if (guestLimitReached()) { toast('Sign in to keep chatting.'); return requireSignIn(); }
+  const mediaCmd = text.match(/^\/(image|img|speak)\s+([\s\S]+)/i);
+  if (mediaCmd && !pending.length) return runPuterCommand(mediaCmd[1].toLowerCase() === 'speak' ? 'speak' : 'image', mediaCmd[2].trim(), text);
+  /* Plain requests such as "make me an image of a fox" use the same image tool. Code requests are excluded. */
+  const wantsImage = !pending.length
+    && /\b(?:make|create|generate|draw|paint|render|design|give me|produce)\b[^.?!\n]{0,40}\b(?:image|picture|photo|illustration|drawing|painting|artwork|wallpaper|logo)s?\b|^\s*(?:draw|paint)\s+(?:me\s+)?(?:a|an|the)\b/i.test(text)
+    && !/\b(?:component|tag|element|src|file|code|css|html|react|api|upload|url|function|class|pixel|format|dataset|script|docker|sql)\b/i.test(text);
+  if (wantsImage) return runPuterCommand('image', text, text);
   const useModel = oneShotModel || selectedModel();
+  if (String(useModel).startsWith('openapi:') && !String(prefs.openApiKey || '').trim()) {
+    openSettings();
+    toast('Add your Open API token in Settings first.');
+    return;
+  }
   if (String(useModel).startsWith('puter:') && !(window.puter?.auth && typeof window.puter.auth.isSignedIn === 'function' && window.puter.auth.isSignedIn())) {
     openSettings();
     renderPuterAccount();
