@@ -8449,60 +8449,64 @@ async function toDataUrl(src) {
 }
 /* The reply waiting on a Puter sign-in. The sign-in button finishes this same request once the account connects. */
 let puterPending = null;
-/* Image chain: Pollinations first, then Puter (the user's own account), then openapi.com. The server routes hold the
-   Pollinations and openapi.com keys, so users never see or enter them. */
+/* Loads an image URL in the browser. Resolves true only if the picture actually loads, within the time limit. */
+function loadImageOk(url, ms) {
+  return new Promise(resolve => {
+    const img = new Image();
+    const timer = setTimeout(() => { img.src = ''; resolve(false); }, ms);
+    img.onload = () => { clearTimeout(timer); resolve(true); };
+    img.onerror = () => { clearTimeout(timer); resolve(false); };
+    img.src = url;
+  });
+}
+/* Image chain: Pollinations (no key) first, then Puter (only if signed in), then openapi.com (server token).
+   Puter sign-in is asked for only when every other option has failed. */
 async function fillImageMessage(assistantMsg, prompt) {
   const attempts = [];
-  /* Creating images requires a Puter sign-in first, whichever provider ends up making the picture. */
+  const setImage = src => { assistantMsg.genImage = src; assistantMsg.content = ''; };
+
+  const pollinationsUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.slice(0, 1000))}`
+    + `?width=1024&height=1024&nologo=true&model=flux&seed=${Math.floor(Math.random() * 1e9)}`;
+  if (await loadImageOk(pollinationsUrl, 90000)) return setImage(pollinationsUrl);
+  attempts.push('Pollinations: no picture came back');
+
   let puterSignedIn = false;
   try {
-    const puterFirst = await ensurePuter();
-    puterSignedIn = typeof puterFirst.auth?.isSignedIn === 'function' && puterFirst.auth.isSignedIn();
+    const puter = await ensurePuter();
+    puterSignedIn = typeof puter.auth?.isSignedIn === 'function' && puter.auth.isSignedIn();
   } catch (err) {
     attempts.push('Puter: ' + puterErr(err));
   }
-  if (!puterSignedIn) {
-    puterPending = { msg: assistantMsg, kind: 'image', arg: prompt };
-    assistantMsg.content = `To create images, connect your Puter account first. Puter handles the sign-in, and it may ask you to verify your phone number.\n\n<button type="button" class="textbtn" data-puter-signin>Connect Puter account</button>`;
-    return;
-  }
-  const withTimeout = () => { const c = new AbortController(); setTimeout(() => c.abort(), 90000); return c; };
-  const setImage = (src, provider) => {
-    assistantMsg.genImage = src;
-    assistantMsg.content = '';
-  };
-  const viaServer = async (name, url) => {
-    try {
-      const ctrl = withTimeout();
-      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }), signal: ctrl.signal });
-      if (!r.ok) throw new Error(`status ${r.status}`);
-      const j = await r.json();
-      if (!j?.data) throw new Error('no image came back');
-      return `data:${j.mimeType || 'image/png'};base64,${j.data}`;
-    } catch (err) {
-      attempts.push(`${name}: ${err?.message || 'failed'}`);
-      return null;
-    }
-  };
-
-  const pollinations = await viaServer('Pollinations', '/api/image?provider=pollinations');
-  if (pollinations) return setImage(pollinations, 'Pollinations');
-
-  {
+  if (puterSignedIn) {
     try {
       const puter = await ensurePuter();
       const img = await puter.ai.txt2img(prompt);
       const src = await toDataUrl(img?.src || '');
       if (!src) throw new Error('no image came back');
-      return setImage(src, 'Puter');
+      return setImage(src);
     } catch (err) {
       attempts.push('Puter: ' + puterErr(err));
     }
   }
 
-  const openapi = await viaServer('Open API', '/api/image?provider=openapi');
-  if (openapi) return setImage(openapi, 'Open API');
+  const openapiUrl = '/api/image?provider=openapi';
+  try {
+    const ctrl = new AbortController();
+    setTimeout(() => ctrl.abort(), 90000);
+    const r = await fetch(openapiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }), signal: ctrl.signal });
+    if (!r.ok) throw new Error(`status ${r.status}`);
+    const j = await r.json();
+    if (!j?.data) throw new Error('no image came back');
+    return setImage(`data:${j.mimeType || 'image/png'};base64,${j.data}`);
+  } catch (err) {
+    attempts.push('Open API: ' + (err?.message || 'failed'));
+  }
 
+  if (!puterSignedIn) {
+    puterPending = { msg: assistantMsg, kind: 'image', arg: prompt };
+    assistantMsg.content = `Free image sources could not make this picture right now. To try Puter, connect your Puter account first. Puter handles the sign-in, and it may ask you to verify your phone number.\n\n<button type="button" class="textbtn" data-puter-signin>Connect Puter account</button>`;
+    return;
+  }
   assistantMsg.content = `_Could not make that picture. ${attempts.join(' · ')}_`;
 }
 async function fillPuterMessage(assistantMsg, kind, arg) {
