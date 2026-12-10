@@ -1,39 +1,57 @@
-// Server route for video generation: POST /api/video  with body { "prompt": "...", "seconds": 8 }.
-// Returns the video file (MP4) as binary.
-// Server environment variables (never sent to the browser):
-//   POLLINATIONS_VIDEO_KEY      Pollinations key for video
-//   POLLINATIONS_VIDEO_MODEL    optional, default "wan-fast" (list at gen.pollinations.ai/video/models)
-//   POLLINATIONS_VIDEO_SECONDS  optional default length, default 5
-// Video takes a while to render, so raise the function timeout on your host (aim for several minutes).
-// Length is clamped to 1-15 seconds here. The model may allow less, so check its limit at gen.pollinations.ai/video/models.
+// Server route for Pollinations chat models: GET returns the model list, POST sends a chat (streamed).
+//   GET  /api/pollinations-chat
+//   POST /api/pollinations-chat  body: { "model": "...", "messages": [...], "stream": true }
+// Keys are tried in order: POLLINATIONS_API_KEY (main), then POLLINATIONS_VIDEO_KEY. The next key is used only if
+// the first one fails. Keys stay on the server.
+
+import { Readable } from 'node:stream';
+
+let modelCache = null;
 
 export default async function handler(req, res) {
-  if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
-  const prompt = String(req.body?.prompt || '').trim().slice(0, 1000);
-  if (!prompt) return res.status(400).json({ error: 'prompt is required' });
-
-  const requested = Math.round(Number(req.body?.seconds));
-  const fallbackSeconds = Number(process.env.POLLINATIONS_VIDEO_SECONDS) || 5;
-  const seconds = Math.min(15, Math.max(1, requested || fallbackSeconds));
-  const model = process.env.POLLINATIONS_VIDEO_MODEL || 'wan-fast';
-
-  const key = process.env.POLLINATIONS_VIDEO_KEY;
-  if (!key) return res.status(503).json({ error: 'POLLINATIONS_VIDEO_KEY is not set on the server' });
-  const attempts = [{ name: 'video key', key }];
-
-  const problems = [];
-  for (const a of attempts) {
+  if (req.method === 'GET') {
     try {
-      const url = `https://gen.pollinations.ai/video/${encodeURIComponent(prompt)}`
-        + `?model=${encodeURIComponent(model)}&duration=${seconds}&aspectRatio=16:9`;
-      const r = await fetch(url, { headers: { Authorization: 'Bearer ' + a.key } });
-      if (!r.ok) { problems.push(`${a.name}: status ${r.status}`); continue; }
-      const buf = Buffer.from(await r.arrayBuffer());
-      res.setHeader('Content-Type', r.headers.get('content-type') || 'video/mp4');
-      return res.status(200).send(buf);
+      if (!modelCache || Date.now() - modelCache.at > 60 * 60 * 1000) {
+        const r = await fetch('https://gen.pollinations.ai/v1/models');
+        if (!r.ok) return res.status(502).json({ error: 'Pollinations model list returned ' + r.status });
+        const j = await r.json();
+        modelCache = { at: Date.now(), list: (j.data || []).map(m => m.id).filter(Boolean) };
+      }
+      return res.status(200).json({ models: modelCache.list });
     } catch (err) {
-      problems.push(`${a.name}: could not be reached`);
+      return res.status(502).json({ error: 'Pollinations model list could not be reached' });
     }
   }
-  return res.status(502).json({ error: 'Video could not be made. ' + problems.join(' · ') });
+  if (req.method !== 'POST') return res.status(405).json({ error: 'GET or POST only' });
+
+  const { model, messages, stream = true, temperature } = req.body || {};
+  if (!model || !Array.isArray(messages)) return res.status(400).json({ error: 'model and messages are required' });
+
+  const keys = [
+    { name: 'main key', key: process.env.POLLINATIONS_API_KEY },
+    { name: 'video key', key: process.env.POLLINATIONS_VIDEO_KEY }
+  ].filter(k => k.key);
+  if (!keys.length) return res.status(503).json({ error: 'No Pollinations key is set on the server' });
+
+  const problems = [];
+  for (const k of keys) {
+    try {
+      const r = await fetch('https://gen.pollinations.ai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + k.key },
+        body: JSON.stringify({ model, messages, stream, ...(temperature != null ? { temperature } : {}) })
+      });
+      if (!r.ok) { problems.push(`${k.name}: status ${r.status}`); continue; }
+      if (stream) {
+        res.setHeader('Content-Type', 'text/event-stream');
+        Readable.fromWeb(r.body).pipe(res);
+        return;
+      }
+      res.setHeader('Content-Type', 'application/json');
+      return res.status(200).send(await r.text());
+    } catch (err) {
+      problems.push(`${k.name}: could not be reached`);
+    }
+  }
+  return res.status(502).json({ error: 'Pollinations chat failed. ' + problems.join(' · ') });
 }
