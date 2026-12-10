@@ -1,38 +1,48 @@
-// Server route for Pollinations chat models: GET returns the model list, POST sends a chat (streamed).
-//   GET  /api/pollinations-chat
-//   POST /api/pollinations-chat  body: { "model": "...", "messages": [...], "stream": true }
-// Keys are tried in order: POLLINATIONS_API_KEY (main), then POLLINATIONS_VIDEO_KEY. The next key is used only if
-// the first one fails. Keys stay on the server.
+// One server route for every Pollinations and Open API call in Kepler. Keys and tokens stay on the server.
+// Server environment variables:
+//   POLLINATIONS_API_KEY        main Pollinations key (tried first for chat and images, and used for video)
+//   POLLINATIONS_VIDEO_KEY      second Pollinations key (tried after the main key for chat and images)
+//   POLLINATIONS_VIDEO_MODEL    optional, default "wan-fast" (list at gen.pollinations.ai/video/models)
+//   POLLINATIONS_VIDEO_SECONDS  optional default video length, default 5
+//   OPENAPI_TOKEN               Bearer token from console.openapi.com
+// Requests:
+//   GET   /api/pollinations_chat                    list of Pollinations chat models
+//   POST  /api/pollinations_chat?op=chat            body { model, messages, stream } (streamed back)
+//   POST  /api/pollinations_chat?op=image           body { prompt } -> { mimeType, data } (base64)
+//   POST  /api/pollinations_chat?op=openapi-image   body { prompt } -> { mimeType, data } (base64)
+//   POST  /api/pollinations_chat?op=video           body { prompt, seconds } -> MP4 file
+// Video takes minutes to render, so raise the function timeout on your host.
 
 import { Readable } from 'node:stream';
 
 let modelCache = null;
 
-export default async function handler(req, res) {
-  if (req.method === 'GET') {
-    try {
-      if (!modelCache || Date.now() - modelCache.at > 60 * 60 * 1000) {
-        const r = await fetch('https://gen.pollinations.ai/v1/models');
-        if (!r.ok) return res.status(502).json({ error: 'Pollinations model list returned ' + r.status });
-        const j = await r.json();
-        modelCache = { at: Date.now(), list: (j.data || []).map(m => m.id).filter(Boolean) };
-      }
-      return res.status(200).json({ models: modelCache.list });
-    } catch (err) {
-      return res.status(502).json({ error: 'Pollinations model list could not be reached' });
-    }
-  }
-  if (req.method !== 'POST') return res.status(405).json({ error: 'GET or POST only' });
-
-  const { model, messages, stream = true, temperature } = req.body || {};
-  if (!model || !Array.isArray(messages)) return res.status(400).json({ error: 'model and messages are required' });
-
-  const keys = [
+function pollinationsKeys() {
+  return [
     { name: 'main key', key: process.env.POLLINATIONS_API_KEY },
     { name: 'video key', key: process.env.POLLINATIONS_VIDEO_KEY }
   ].filter(k => k.key);
-  if (!keys.length) return res.status(503).json({ error: 'No Pollinations key is set on the server' });
+}
 
+async function listModels(res) {
+  try {
+    if (!modelCache || Date.now() - modelCache.at > 60 * 60 * 1000) {
+      const r = await fetch('https://gen.pollinations.ai/v1/models');
+      if (!r.ok) return res.status(502).json({ error: 'Pollinations model list returned ' + r.status });
+      const j = await r.json();
+      modelCache = { at: Date.now(), list: (j.data || []).map(m => m.id).filter(Boolean) };
+    }
+    return res.status(200).json({ models: modelCache.list });
+  } catch (err) {
+    return res.status(502).json({ error: 'Pollinations model list could not be reached' });
+  }
+}
+
+async function chat(body, res) {
+  const { model, messages, stream = true, temperature } = body;
+  if (!model || !Array.isArray(messages)) return res.status(400).json({ error: 'model and messages are required' });
+  const keys = pollinationsKeys();
+  if (!keys.length) return res.status(503).json({ error: 'No Pollinations key is set on the server' });
   const problems = [];
   for (const k of keys) {
     try {
@@ -54,4 +64,92 @@ export default async function handler(req, res) {
     }
   }
   return res.status(502).json({ error: 'Pollinations chat failed. ' + problems.join(' · ') });
+}
+
+async function keyedImage(body, res) {
+  const prompt = String(body.prompt || '').trim();
+  if (!prompt) return res.status(400).json({ error: 'prompt is required' });
+  const keys = pollinationsKeys();
+  if (!keys.length) return res.status(503).json({ error: 'No Pollinations key is set on the server (POLLINATIONS_API_KEY or POLLINATIONS_VIDEO_KEY)' });
+  const problems = [];
+  for (const k of keys) {
+    try {
+      const url = `https://gen.pollinations.ai/image/${encodeURIComponent(prompt.slice(0, 1000))}?width=1024&height=1024&nologo=true&model=flux`;
+      const r = await fetch(url, { headers: { Authorization: 'Bearer ' + k.key } });
+      if (!r.ok) { problems.push(`${k.name}: status ${r.status}`); continue; }
+      const mimeType = r.headers.get('content-type') || 'image/jpeg';
+      const buf = Buffer.from(await r.arrayBuffer());
+      return res.status(200).json({ mimeType, data: buf.toString('base64') });
+    } catch (err) {
+      problems.push(`${k.name}: could not be reached`);
+    }
+  }
+  return res.status(502).json({ error: 'Pollinations image failed. ' + problems.join(' · ') });
+}
+
+async function openapiImage(body, res) {
+  const prompt = String(body.prompt || '').trim().slice(0, 4000);
+  if (!prompt) return res.status(400).json({ error: 'prompt is required' });
+  const token = process.env.OPENAPI_TOKEN;
+  if (!token) return res.status(503).json({ error: 'OPENAPI_TOKEN is not set on the server' });
+  try {
+    const r = await fetch('https://ai.openapi.com/vision', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ model: 'gpt-image-2.5-flare', prompt, aspectRatio: '1:1' })
+    });
+    const j = await r.json().catch(() => ({}));
+    const image = j?.data?.image;
+    if (!r.ok || !image?.data) return res.status(r.ok ? 502 : r.status).json({ error: j?.message || 'Open API image failed' });
+    return res.status(200).json({ mimeType: image.mimeType || 'image/png', data: image.data });
+  } catch (err) {
+    return res.status(502).json({ error: 'Open API could not be reached' });
+  }
+}
+
+async function video(body, res) {
+  const prompt = String(body.prompt || '').trim().slice(0, 1000);
+  if (!prompt) return res.status(400).json({ error: 'prompt is required' });
+  const key = process.env.POLLINATIONS_API_KEY;
+  if (!key) return res.status(503).json({ error: 'POLLINATIONS_API_KEY is not set on the server' });
+  const model = process.env.POLLINATIONS_VIDEO_MODEL || 'wan-fast';
+  const requested = Math.round(Number(body.seconds));
+  const fallbackSeconds = Number(process.env.POLLINATIONS_VIDEO_SECONDS) || 5;
+  let seconds = Math.min(15, Math.max(1, requested || fallbackSeconds));
+  if (/^veo/i.test(model)) {
+    seconds = [4, 6, 8].reduce((best, n) => (Math.abs(n - seconds) < Math.abs(best - seconds) ? n : best), 4);
+  }
+  try {
+    const url = `https://gen.pollinations.ai/video/${encodeURIComponent(prompt)}`
+      + `?model=${encodeURIComponent(model)}&duration=${seconds}&aspectRatio=16:9`;
+    const r = await fetch(url, { headers: { Authorization: 'Bearer ' + key } });
+    const type = r.headers.get('content-type') || '';
+    if (!r.ok) {
+      const detail = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200);
+      const hint = r.status === 404
+        ? `Video model "${model}" was not found. Set POLLINATIONS_VIDEO_MODEL to a model from gen.pollinations.ai/video/models.`
+        : `Pollinations video returned ${r.status}.`;
+      return res.status(r.status === 404 ? 502 : r.status).json({ error: `${hint} ${detail}`.trim() });
+    }
+    if (!type.startsWith('video/')) {
+      return res.status(502).json({ error: 'Pollinations did not return a video file (got ' + (type || 'no content type') + ').' });
+    }
+    const buf = Buffer.from(await r.arrayBuffer());
+    res.setHeader('Content-Type', type);
+    return res.status(200).send(buf);
+  } catch (err) {
+    return res.status(502).json({ error: 'Pollinations video could not be reached' });
+  }
+}
+
+export default async function handler(req, res) {
+  const op = String(req.query?.op || '');
+  if (req.method === 'GET') return listModels(res);
+  if (req.method !== 'POST') return res.status(405).json({ error: 'GET or POST only' });
+  const body = req.body || {};
+  if (op === 'chat') return chat(body, res);
+  if (op === 'image') return keyedImage(body, res);
+  if (op === 'openapi-image') return openapiImage(body, res);
+  if (op === 'video') return video(body, res);
+  return res.status(400).json({ error: 'op must be chat, image, openapi-image or video' });
 }
