@@ -3447,16 +3447,7 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
       </div>
     </section>
 
-    <section>
-      <div class="set-label">Open API (openapi.com)</div>
-      <p class="set-note">Adds GPT, Claude and Gemini models from openapi.com. Create a token in the openapi.com console (OAuth section) and paste it here. The token is stored only in this browser.</p>
-      <label class="set-field">Open API token<input id="setOpenApiKey" type="password" autocomplete="off" placeholder="Bearer token from console.openapi.com" /></label>
-      <div class="btn-row">
-        <button id="saveOpenApi" type="button">Save Open API</button>
-        <button id="clearOpenApi" type="button">Clear Open API</button>
-      </div>
-      <p class="set-note" id="openApiStatus"></p>
-    </section>
+    
     <section>
       <div class="set-label">BYOK (your own API key)</div>
       <p class="set-note">Use your own provider account. Keys are stored only in this browser and sent only to the selected provider.</p>
@@ -4331,7 +4322,7 @@ function renderPuterAccount() {
 /* Puter's full model list once the account is signed in. Claude models are flagged so they stay on Puter. */
 const PUTER_FALLBACK_COUNT = 3;
 async function refreshPuterCatalog() {
-  if (!puterAccount.signedIn) { puterCatalog = []; buildModelSelect(); return; }
+  /* Puter models are listed even when signed out. Choosing one asks for the Puter sign-in. */
   let list = [];
   try {
     const puter = await ensurePuter();
@@ -4348,6 +4339,7 @@ async function refreshPuterCatalog() {
     console.warn('Puter model list failed:', err);
     list = PUTER_MODELS.map(m => ({ ...m, isClaude: true }));
   }
+  if (!list.length) list = PUTER_MODELS.map(m => ({ ...m, isClaude: /claude/i.test(m.id) }));
   puterCatalog = sortModels(dedupeModels(list));
   buildModelSelect();
 }
@@ -4408,7 +4400,6 @@ async function disconnectPuterAccount() {
 function openApiResponse(useModel, reqMessages, signal, chat, forceTranscript = false) {
   const enc = new TextEncoder();
   const model = useModel.slice('openapi:'.length);
-  const token = String(prefs.openApiKey || '').trim();
   const textOf = m => typeof m.content === 'string' ? m.content : (m.content || []).filter(x => x.type === 'text').map(x => x.text).join('\n');
   const hasSystem = reqMessages[0]?.role === 'system';
   const system = hasSystem ? reqMessages[0].content : '';
@@ -4416,17 +4407,17 @@ function openApiResponse(useModel, reqMessages, signal, chat, forceTranscript = 
   const askText = reqMessages.length ? textOf(reqMessages[reqMessages.length - 1]) : '';
   const transcript = history.map(m => `${m.role === 'assistant' ? 'Assistant' : 'User'}: ${textOf(m)}`).join('\n\n');
   const sendOnce = sessionId => {
-    const url = sessionId ? 'https://ai.openapi.com/chat/' + encodeURIComponent(sessionId) : 'https://ai.openapi.com/chat';
+    /* The server holds the Open API token and forwards the request. */
     let message = askText;
     if (!sessionId) {
       message = transcript
         ? `${system}\n\nEarlier in this chat:\n${transcript}\n\nNew message:\n${askText}`
         : `${system}\n\n${askText}`;
     }
-    return fetch(url, {
+    return fetch('/api/pollinations_chat?op=openapi-chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, Accept: 'text/event-stream' },
-      body: JSON.stringify({ model, message: clipMiddle(message, 200000), stream: true, answerFormat: 'markdown' }),
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify({ model, session: sessionId || null, message: clipMiddle(message, 200000) }),
       signal
     });
   };
@@ -4510,7 +4501,7 @@ function claudeCounterpart(id) {
   return 'openapi:' + (OPENAPI_MODELS.some(m => m.id === bare) ? bare : familyDefault);
 }
 function claudeFallbackReady(id) {
-  if (String(id).startsWith('openapi:')) return !!String(prefs.openApiKey || '').trim();
+  if (String(id).startsWith('openapi:')) return true;
   return !!puterAccount.signedIn || !!(window.puter?.auth && typeof window.puter.auth.isSignedIn === 'function' && window.puter.auth.isSignedIn());
 }
 /* Errors that mean "switch to the other provider": out of credit, quota or spending cap, rate limits, or a dropped connection. */
@@ -4771,20 +4762,17 @@ let pollinationsKeyedCatalog = [];
 /* Chat models from Pollinations, using the keys on the server. */
 async function refreshPollinationsKeyed() {
   try {
-    const r = await fetch('/api/pollinations-chat');
+    const r = await fetch('/api/pollinations_chat');
     if (!r.ok) return;
     const j = await r.json();
-    pollinationsKeyedCatalog = (j.models || []).map(id => ({ group: 'Pollinations', id: 'pk:' + id, name: id + ' (Pollinations)' }));
+    pollinationsKeyedCatalog = (j.models || []).map(id => ({ group: 'Pollinations', id: 'pk:' + id, name: id + ' (Pollinations keyed)' }));
     buildModelSelect();
   } catch (err) {
     console.warn('Pollinations model list failed:', err);
   }
 }
 function openApiCatalog() {
-  const hasToken = !!String(prefs.openApiKey || '').trim();
-  /* Claude models are always listed (they fall back to Puter); the others need the Open API token. */
   return OPENAPI_MODELS
-    .filter(m => hasToken || /claude/i.test(m.id))
     .map(m => ({ group: /claude/i.test(m.id) ? 'Anthropic' : 'Open API', id: 'openapi:' + m.id, name: m.name + ' (Open API)' }));
 }
 function byokCatalog() {
@@ -8236,7 +8224,7 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
   } else if (WEBLLM_MODELS[useModel]) {
     res = webllmSSEResponse(useModel, reqMessages, ctrl.signal);
   } else if (useModel.startsWith('pk:')) {
-    res = await viaProvider('/api/pollinations-chat', { model: useModel.slice(3), stream: true, messages: reqMessages });
+    res = await viaProvider('/api/pollinations_chat?op=chat', { model: useModel.slice(3), stream: true, messages: reqMessages });
   } else if (isClaudeProviderModel(useModel)) {
     res = claudeWithFallback(useModel, reqMessages, ctrl.signal, current());
   } else if (useModel.startsWith('openapi:')) {
@@ -8699,7 +8687,7 @@ async function fillImageMessage(assistantMsg, prompt) {
 
   try {
     const ctrl = withTimeout(90000);
-    const r = await fetch('/api/image?provider=pollinations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }), signal: ctrl.signal });
+    const r = await fetch('/api/pollinations_chat?op=image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }), signal: ctrl.signal });
     if (!r.ok) throw new Error(`status ${r.status}`);
     const j = await r.json();
     if (!j?.data) throw new Error('no image came back');
@@ -8729,7 +8717,7 @@ async function fillImageMessage(assistantMsg, prompt) {
 
   try {
     const ctrl = withTimeout(90000);
-    const r = await fetch('/api/image?provider=openapi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }), signal: ctrl.signal });
+    const r = await fetch('/api/pollinations_chat?op=openapi-image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }), signal: ctrl.signal });
     if (!r.ok) throw new Error(`status ${r.status}`);
     const j = await r.json();
     if (!j?.data) throw new Error('no image came back');
@@ -8767,7 +8755,7 @@ async function fillVideoMessage(assistantMsg, raw) {
     setTimeout(() => ctrl.abort(), 600000);
     const body = { prompt };
     if (seconds) body.seconds = seconds;
-    const r = await fetch('/api/video', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal });
+    const r = await fetch('/api/pollinations_chat?op=video', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal });
     if (!r.ok) {
       const j = await r.json().catch(() => ({}));
       throw new Error(j.error || `status ${r.status}`);
@@ -8857,11 +8845,6 @@ async function send(text) {
     && !/\b(?:component|tag|element|src|file|code|css|html|react|api|upload|url|function|class|pixel|format|dataset|script|docker|sql)\b/i.test(text);
   if (wantsImage) return runPuterCommand('image', text, text);
   const useModel = oneShotModel || selectedModel();
-  if (String(useModel).startsWith('openapi:') && !String(prefs.openApiKey || '').trim()) {
-    openSettings();
-    toast('Add your Open API token in Settings first.');
-    return;
-  }
   if (String(useModel).startsWith('puter:') && !(await puterSignedInNow())) {
     /* Opens Puter's sign-in directly, then sends the same message once the account is connected. */
     toast('Connect your Puter account to use this model.');
@@ -9846,6 +9829,16 @@ document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e
   persist();
 }));
 
+/* Opens Settings and scrolls straight to one section, so the user lands on it instead of the top of the page. */
+function openSettingsAt(sectionId) {
+  openSettings();
+  setTimeout(() => {
+    const el = document.getElementById(sectionId);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el.querySelector('input')?.focus({ preventScroll: true });
+  }, 150);
+}
 function openSettings() {
   $('setTemp').value = prefs.temp;
   $('tempVal').textContent = Number(prefs.temp).toFixed(1);
