@@ -8469,7 +8469,7 @@ async function fillImageMessage(assistantMsg, prompt) {
     }
   };
 
-  const pollinations = await viaServer('Pollinations', '/api/image/pollinations');
+  const pollinations = await viaServer('Pollinations', '/api/image?provider=pollinations');
   if (pollinations) return setImage(pollinations, 'Pollinations');
 
   let puterSignedIn = false;
@@ -8491,7 +8491,7 @@ async function fillImageMessage(assistantMsg, prompt) {
     }
   }
 
-  const openapi = await viaServer('Open API', '/api/image/openapi');
+  const openapi = await viaServer('Open API', '/api/image?provider=openapi');
   if (openapi) return setImage(openapi, 'Open API');
 
   if (!puterSignedIn) {
