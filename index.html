@@ -4322,7 +4322,12 @@ function renderPuterAccount() {
 /* Puter's full model list once the account is signed in. Claude models are flagged so they stay on Puter. */
 const PUTER_FALLBACK_COUNT = 3;
 async function refreshPuterCatalog() {
-  /* Puter models are listed even when signed out. Choosing one asks for the Puter sign-in. */
+  /* Signed out: only the built-in Puter Claude models. Signed in: Puter's full model list. */
+  if (!puterAccount.signedIn) {
+    puterCatalog = sortModels(dedupeModels(PUTER_MODELS.map(m => ({ ...m, isClaude: true }))));
+    buildModelSelect();
+    return;
+  }
   let list = [];
   try {
     const puter = await ensurePuter();
@@ -4765,7 +4770,8 @@ async function refreshPollinationsKeyed() {
     const r = await fetch('/api/pollinations_chat');
     if (!r.ok) return;
     const j = await r.json();
-    pollinationsKeyedCatalog = (j.models || []).map(id => ({ group: 'Pollinations', id: 'pk:' + id, name: id + ' (Pollinations keyed)' }));
+    /* Claude models are left out of the keyed Pollinations list. */
+    pollinationsKeyedCatalog = (j.models || []).filter(id => !/claude|anthropic/i.test(id)).map(id => ({ group: 'Pollinations', id: 'pk:' + id, name: id + ' (Pollinations keyed)' }));
     buildModelSelect();
   } catch (err) {
     console.warn('Pollinations model list failed:', err);
