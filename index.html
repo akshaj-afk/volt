@@ -7071,10 +7071,11 @@ function bodyHTML(m) {
       `<button class="alt-tab use" data-act="altuse"${m.view < 0 ? ' disabled' : ''}>Keep this one</button></div>`;
   }
   if (src.content) h += md(src.content);
+  if (src.genImage) h += `<img class="gen-img" alt="Generated image" src="${src.genImage}" style="display:block;max-width:100%;height:auto;border-radius:12px;margin:6px 0">`;
   if (src.error && src.errorText) {
     h += `<div class="err-card" role="alert"><div class="err-title">Couldn't get a reply</div><div class="err-text">${esc(src.errorText)}</div><div class="err-actions"><button type="button" data-act="retry">Try again</button><button type="button" data-err-models>Choose another model</button></div></div>`;
   }
-  if (!src.content && !src.error) {
+  if (!src.content && !src.error && !src.genImage) {
     if (!thinkStarts.has(src)) thinkStarts.set(src, Date.now());
     const t0 = thinkStarts.get(src);
     const sec = Math.max(0, Math.floor((Date.now() - t0) / 1000));
@@ -8467,7 +8468,8 @@ async function fillImageMessage(assistantMsg, prompt) {
   }
   const withTimeout = () => { const c = new AbortController(); setTimeout(() => c.abort(), 90000); return c; };
   const setImage = (src, provider) => {
-    assistantMsg.content = `![${prompt.replace(/[\[\]]/g, '').slice(0, 120)}](${src})`;
+    assistantMsg.genImage = src;
+    assistantMsg.content = '';
   };
   const viaServer = async (name, url) => {
     try {
