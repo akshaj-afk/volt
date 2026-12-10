@@ -4767,6 +4767,19 @@ const OPENAPI_MODELS = [
   { id: 'gemini-3.6-flash', name: 'Gemini 3.6 Flash' },
   { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite' }
 ];
+let pollinationsKeyedCatalog = [];
+/* Chat models from Pollinations, using the keys on the server. */
+async function refreshPollinationsKeyed() {
+  try {
+    const r = await fetch('/api/pollinations-chat');
+    if (!r.ok) return;
+    const j = await r.json();
+    pollinationsKeyedCatalog = (j.models || []).map(id => ({ group: 'Pollinations', id: 'pk:' + id, name: id + ' (Pollinations)' }));
+    buildModelSelect();
+  } catch (err) {
+    console.warn('Pollinations model list failed:', err);
+  }
+}
 function openApiCatalog() {
   const hasToken = !!String(prefs.openApiKey || '').trim();
   /* Claude models are always listed (they fall back to Puter); the others need the Open API token. */
@@ -4809,7 +4822,7 @@ function customLocalCatalog() {
 const PAID_ONLY_MODEL = /claude|opus|sonnet|haiku|fable|mythos/i;
 function isPaidOnlyModel(m) {
   const id = String(m.id || '');
-  if (/^(puter|anthropic|byok|local|webllm|openapi):/.test(id)) return false;
+  if (/^(puter|anthropic|byok|local|webllm|openapi|pk):/.test(id)) return false;
   return PAID_ONLY_MODEL.test(`${id} ${m.name || ''}`);
 }
 function visibleModels() {
@@ -4820,6 +4833,7 @@ function visibleModels() {
     ...localCatalog, ...customLocalCatalog(),
     ...byokCatalog(),
     ...openApiCatalog(),
+    ...pollinationsKeyedCatalog,
     ...puterCatalog
   ].filter(m => !isPaidOnlyModel(m))).sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -8221,6 +8235,8 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
     res = await viaProvider('/api/cation', { messages: cationMessages(payloadMessages) });
   } else if (WEBLLM_MODELS[useModel]) {
     res = webllmSSEResponse(useModel, reqMessages, ctrl.signal);
+  } else if (useModel.startsWith('pk:')) {
+    res = await viaProvider('/api/pollinations-chat', { model: useModel.slice(3), stream: true, messages: reqMessages });
   } else if (isClaudeProviderModel(useModel)) {
     res = claudeWithFallback(useModel, reqMessages, ctrl.signal, current());
   } else if (useModel.startsWith('openapi:')) {
@@ -8756,9 +8772,12 @@ async function fillVideoMessage(assistantMsg, raw) {
       const j = await r.json().catch(() => ({}));
       throw new Error(j.error || `status ${r.status}`);
     }
+    /* Only show the result if it really is a video file, not an error page. */
+    if (!(r.headers.get('content-type') || '').startsWith('video/')) throw new Error('the server did not return a video file');
     assistantMsg.genVideo = URL.createObjectURL(await r.blob());
   } catch (err) {
-    assistantMsg.content = `_Could not make that video. ${err?.message || 'the request failed'}_`;
+    await fillImageMessage(assistantMsg, prompt);
+    if (assistantMsg.genImage) assistantMsg.content = `_Video could not be made (${err?.message || 'the request failed'}), so here is a still image from the same prompt._`;
   }
 }
 async function fillPuterMessage(assistantMsg, kind, arg) {
@@ -11007,6 +11026,7 @@ syncCodeToggle();
 buildModelSelect();
 renderAccount();
 renderPuterAccount();
+refreshPollinationsKeyed();
 loadFreeModels();
 renderStatePills();
 renderAll(false);
