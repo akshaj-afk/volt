@@ -25,15 +25,37 @@ function pollinationsKeys() {
   ].filter(k => k.key);
 }
 
+/* A model is paid if its pricing says it costs money, or its tier needs Pollen credits. */
+function isPaidModel(m) {
+  if (m.paid === true || m.isPaid === true) return true;
+  const tier = String(m.tier || m.access || '').toLowerCase();
+  if (/flower|pollen|paid|credit/.test(tier)) return true;
+  const price = m.price ?? m.cost;
+  if (typeof price === 'number' && price > 0) return true;
+  const p = m.pricing || {};
+  if (['prompt', 'completion', 'input', 'output', 'per_token', 'perToken'].some(k => Number(p[k]) > 0)) return true;
+  return false;
+}
+
 async function listModels(res) {
   try {
     if (!modelCache || Date.now() - modelCache.at > 60 * 60 * 1000) {
-      const r = await fetch('https://gen.pollinations.ai/v1/models');
+      /* The text model list includes pricing, so paid models can be left out. */
+      const r = await fetch('https://gen.pollinations.ai/text/models');
       if (!r.ok) return res.status(502).json({ error: 'Pollinations model list returned ' + r.status });
       const j = await r.json();
-      modelCache = { at: Date.now(), list: (j.data || []).map(m => m.id).filter(Boolean) };
+      const rows = Array.isArray(j) ? j : (j.data || j.models || []);
+      const free = [];
+      let paidLeftOut = 0;
+      for (const m of rows) {
+        const id = String(m?.id || m?.name || m?.model || '');
+        if (!id || /claude|anthropic/i.test(id)) continue;
+        if (isPaidModel(m)) { paidLeftOut++; continue; }
+        free.push(id);
+      }
+      modelCache = { at: Date.now(), list: free, paidLeftOut };
     }
-    return res.status(200).json({ models: modelCache.list });
+    return res.status(200).json({ models: modelCache.list, paidLeftOut: modelCache.paidLeftOut });
   } catch (err) {
     return res.status(502).json({ error: 'Pollinations model list could not be reached' });
   }
