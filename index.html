@@ -4770,8 +4770,8 @@ async function refreshPollinationsKeyed() {
     const r = await fetch('/api/pollinations_chat');
     if (!r.ok) return;
     const j = await r.json();
-    /* Claude models are left out of the keyed Pollinations list. */
-    pollinationsKeyedCatalog = (j.models || []).filter(id => !/claude|anthropic/i.test(id)).map(id => ({ group: 'Pollinations', id: 'pk:' + id, name: id + ' (Pollinations keyed)' }));
+    /* The server already leaves out paid and Claude models. */
+    pollinationsKeyedCatalog = (j.models || []).map(id => ({ group: 'Pollinations', id: 'pk:' + id, name: id + ' (Pollinations keyed)' }));
     buildModelSelect();
   } catch (err) {
     console.warn('Pollinations model list failed:', err);
