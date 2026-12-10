@@ -4361,6 +4361,15 @@ function renderPuterTop() {
   const b = $('puterTop');
   if (b) b.hidden = !!puterAccount.signedIn;
 }
+/* Loads Puter if it is not loaded yet, then reports whether the user is signed in. */
+async function puterSignedInNow() {
+  try {
+    const puter = await ensurePuter();
+    return typeof puter.auth?.isSignedIn === 'function' && !!puter.auth.isSignedIn();
+  } catch {
+    return false;
+  }
+}
 async function connectPuterAccount() {
   const btn = $('puterSignIn');
   if (btn) btn.disabled = true;
@@ -4502,7 +4511,7 @@ function claudeCounterpart(id) {
 }
 function claudeFallbackReady(id) {
   if (String(id).startsWith('openapi:')) return !!String(prefs.openApiKey || '').trim();
-  return !!(window.puter?.auth && typeof window.puter.auth.isSignedIn === 'function' && window.puter.auth.isSignedIn());
+  return !!puterAccount.signedIn || !!(window.puter?.auth && typeof window.puter.auth.isSignedIn === 'function' && window.puter.auth.isSignedIn());
 }
 /* Errors that mean "switch to the other provider": out of credit, quota or spending cap, rate limits, or a dropped connection. */
 function shouldFallBack(message) {
@@ -7060,6 +7069,204 @@ function buildMsg(m, i) {
   return `<div class="msg assistant${done ? ' done' : ''}${m.pinned ? ' pinned' : ''}" data-index="${i}"><div class="body">${bodyHTML(m)}</div>${actions}</div>`;
 }
 
+/* Generated images and videos: view full size, download, and mark up. Marks are drawn on a canvas over the picture,
+   and "Download with marks" exports the picture with the marks baked in. For videos, pause on a frame first and
+   mark that frame, since drawing over a playing video is not practical. */
+function mediaStyleOnce() {
+  if (document.getElementById('mv-style')) return;
+  const st = document.createElement('style');
+  st.id = 'mv-style';
+  st.textContent = `
+.gen-media{display:inline-block;max-width:100%;margin:6px 0;vertical-align:top}
+.gen-media img,.gen-media video{display:block;max-width:100%;border-radius:12px}
+.gen-media-bar{margin-top:6px}
+.mv-overlay{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.82);display:flex;flex-direction:column;align-items:center;padding:12px;gap:10px;box-sizing:border-box}
+.mv-top{width:100%;display:flex;justify-content:space-between;align-items:center;color:#fff;font-size:14px}
+.mv-top button,.mv-tools button{background:#fff;color:#111;border:0;border-radius:8px;padding:7px 12px;cursor:pointer;font-size:13px}
+.mv-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;width:100%;overflow:auto}
+.mv-box{position:relative;display:inline-block;max-width:100%}
+.mv-media{display:block;max-width:92vw;max-height:70vh;border-radius:8px}
+.mv-canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.mv-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;color:#fff;font-size:13px}
+.mv-tools input[type=color]{vertical-align:middle;margin-left:4px}`;
+  document.head.appendChild(st);
+}
+function triggerDownload(href, name) {
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+/* Gets a same-origin copy of a picture when possible, so marks can be exported without a cross-origin error. */
+async function localCopyOf(src) {
+  if (!src || src.startsWith('data:') || src.startsWith('blob:')) return { url: src, local: true };
+  try {
+    const r = await fetch(src);
+    if (!r.ok) throw new Error('bad status');
+    return { url: URL.createObjectURL(await r.blob()), local: true };
+  } catch {
+    return { url: src, local: false };
+  }
+}
+async function downloadMedia(src, name) {
+  const copy = await localCopyOf(src);
+  if (copy.local) { triggerDownload(copy.url, name); return; }
+  window.open(src, '_blank', 'noopener');
+}
+function openMediaViewer(kind, src) {
+  mediaStyleOnce();
+  document.querySelectorAll('.mv-overlay').forEach(el => el.remove());
+  const isVideo = kind === 'video';
+  const ext = isVideo ? 'mp4' : 'png';
+  const ov = document.createElement('div');
+  ov.className = 'mv-overlay';
+  ov.innerHTML = `
+    <div class="mv-top"><span>${isVideo ? 'Video' : 'Image'}</span><button type="button" data-mv="close">Close</button></div>
+    <div class="mv-stage"><div class="mv-box"></div></div>
+    <div class="mv-tools">
+      <label>Colour<input type="color" value="#ff3b30" data-mv="color"></label>
+      <label>Size<input type="range" min="2" max="40" value="6" data-mv="size"></label>
+      <button type="button" data-mv="undo">Undo</button>
+      <button type="button" data-mv="clear">Clear marks</button>
+      ${isVideo ? '<button type="button" data-mv="snap">Pause frame to annotate</button>' : ''}
+      <button type="button" data-mv="download">Download original</button>
+      <button type="button" data-mv="download-marked">Download with marks</button>
+    </div>`;
+  document.body.appendChild(ov);
+  const box = ov.querySelector('.mv-box');
+  const state = { strokes: [], current: null, color: '#ff3b30', size: 6, media: null, canvas: null, marksOn: !isVideo, remote: src };
+  const canvas = document.createElement('canvas');
+  canvas.className = 'mv-canvas';
+  state.canvas = canvas;
+  let mediaEl = null;
+
+  const redraw = () => {
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const scale = canvas.width / (canvas.clientWidth || canvas.width);
+    for (const s of state.strokes) {
+      ctx.strokeStyle = s.color;
+      ctx.fillStyle = s.color;
+      ctx.lineWidth = s.size * scale;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      if (s.points.length === 1) { ctx.beginPath(); ctx.arc(s.points[0].x, s.points[0].y, s.size * scale / 2, 0, Math.PI * 2); ctx.fill(); continue; }
+      ctx.beginPath();
+      s.points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.stroke();
+    }
+  };
+  const fitCanvas = () => {
+    const w = mediaEl.naturalWidth || mediaEl.videoWidth;
+    const h = mediaEl.naturalHeight || mediaEl.videoHeight;
+    if (!w || !h) return;
+    canvas.width = w;
+    canvas.height = h;
+    redraw();
+  };
+  const showImage = url => {
+    mediaEl = document.createElement('img');
+    mediaEl.className = 'mv-media';
+    mediaEl.alt = '';
+    box.innerHTML = '';
+    box.append(mediaEl, canvas);
+    mediaEl.onload = fitCanvas;
+    mediaEl.src = url;
+    state.marksOn = true;
+  };
+  const showVideo = async () => {
+    const copy = await localCopyOf(src);
+    mediaEl = document.createElement('video');
+    mediaEl.className = 'mv-media';
+    mediaEl.controls = true;
+    mediaEl.playsInline = true;
+    mediaEl.src = copy.url;
+    box.innerHTML = '';
+    box.append(mediaEl);
+    state.src = copy.url;
+  };
+  if (isVideo) showVideo(); else localCopyOf(src).then(copy => { state.copyUrl = copy.url; state.local = copy.local; showImage(copy.url); });
+
+  const pt = e => {
+    const r = canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
+  };
+  canvas.addEventListener('pointerdown', e => {
+    if (!state.marksOn) return;
+    canvas.setPointerCapture(e.pointerId);
+    state.current = { color: state.color, size: state.size, points: [pt(e)] };
+    state.strokes.push(state.current);
+    redraw();
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!state.current) return;
+    state.current.points.push(pt(e));
+    redraw();
+  });
+  const endStroke = () => { state.current = null; };
+  canvas.addEventListener('pointerup', endStroke);
+  canvas.addEventListener('pointercancel', endStroke);
+
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+
+  ov.addEventListener('input', e => {
+    const k = e.target.dataset.mv;
+    if (k === 'color') state.color = e.target.value;
+    if (k === 'size') state.size = Number(e.target.value);
+  });
+  ov.addEventListener('click', async e => {
+    const btn = e.target.closest('[data-mv]');
+    if (!btn) return;
+    const act = btn.dataset.mv;
+    if (act === 'close') return close();
+    if (act === 'undo') { state.strokes.pop(); redraw(); return; }
+    if (act === 'clear') { state.strokes = []; redraw(); return; }
+    if (act === 'download') { await downloadMedia(isVideo ? src : (state.remote), `kepler-${isVideo ? 'video' : 'image'}.${ext}`); return; }
+    if (act === 'snap') {
+      const frame = document.createElement('canvas');
+      frame.width = mediaEl.videoWidth;
+      frame.height = mediaEl.videoHeight;
+      frame.getContext('2d').drawImage(mediaEl, 0, 0);
+      mediaEl.pause();
+      state.strokes = [];
+      showImage(frame.toDataURL('image/png'));
+      return;
+    }
+    if (act === 'download-marked') {
+      if (!state.marksOn || !mediaEl || mediaEl.tagName !== 'IMG') return;
+      const out = document.createElement('canvas');
+      out.width = canvas.width;
+      out.height = canvas.height;
+      const octx = out.getContext('2d');
+      try {
+        octx.drawImage(mediaEl, 0, 0, out.width, out.height);
+        octx.drawImage(canvas, 0, 0);
+        out.toBlob(b => {
+          if (!b) return;
+          const u = URL.createObjectURL(b);
+          triggerDownload(u, `kepler-${isVideo ? 'frame' : 'image'}-marked.png`);
+          setTimeout(() => URL.revokeObjectURL(u), 4000);
+        }, 'image/png');
+      } catch {
+        alert('This picture could not be exported with marks. Download the original instead.');
+      }
+    }
+  });
+}
+
+document.addEventListener('click', e => {
+  const btn = e.target.closest('[data-media-open]');
+  if (btn) {
+    const media = btn.closest('.gen-media')?.querySelector('img, video');
+    if (media) openMediaViewer(btn.dataset.mediaOpen, media.getAttribute('src'));
+    return;
+  }
+  if (e.target.tagName === 'IMG' && e.target.closest('.gen-media')) openMediaViewer('image', e.target.getAttribute('src'));
+});
 function bodyHTML(m) {
   let h = '';
   const src = (m.view >= 0 && m.alts && m.alts[m.view]) ? m.alts[m.view] : m;
@@ -7071,11 +7278,12 @@ function bodyHTML(m) {
       `<button class="alt-tab use" data-act="altuse"${m.view < 0 ? ' disabled' : ''}>Keep this one</button></div>`;
   }
   if (src.content) h += md(src.content);
-  if (src.genImage) h += `<img class="gen-img" alt="Generated image" src="${src.genImage}" style="display:block;max-width:100%;height:auto;border-radius:12px;margin:6px 0">`;
+  if (src.genVideo) { mediaStyleOnce(); h += `<div class="gen-media"><video controls playsinline src="${src.genVideo}"></video><div class="gen-media-bar"><button type="button" class="textbtn" data-media-open="video">View, annotate or download</button></div></div>`; }
+  if (src.genImage) { mediaStyleOnce(); h += `<div class="gen-media"><img alt="Generated image" src="${src.genImage}"><div class="gen-media-bar"><button type="button" class="textbtn" data-media-open="image">View, annotate or download</button></div></div>`; }
   if (src.error && src.errorText) {
     h += `<div class="err-card" role="alert"><div class="err-title">Couldn't get a reply</div><div class="err-text">${esc(src.errorText)}</div><div class="err-actions"><button type="button" data-act="retry">Try again</button><button type="button" data-err-models>Choose another model</button></div></div>`;
   }
-  if (!src.content && !src.error && !src.genImage) {
+  if (!src.content && !src.error && !src.genImage && !src.genVideo) {
     if (!thinkStarts.has(src)) thinkStarts.set(src, Date.now());
     const t0 = thinkStarts.get(src);
     const sec = Math.max(0, Math.floor((Date.now() - t0) / 1000));
@@ -8430,6 +8638,9 @@ const GUEST_MESSAGE_LIMIT = 10;
 const GUEST_KEY = 'volt_guest_messages';
 function guestUsed() { return parseInt(localStorage.getItem(GUEST_KEY) || '0', 10) || 0; }
 function guestLimitReached() { return !signedIn() && guestUsed() >= GUEST_MESSAGE_LIMIT; }
+/* Puter and Open API models run on the user's own account or token (for example, Claude), so the app's free guest
+   messages and email sign-in do not apply to them. */
+function usesOwnAccount(id) { return /^(puter|openapi|byok|anthropic):/.test(String(id || '')); }
 function requireSignIn() {
   openAuth();
   $('authIntro').textContent = `You have used your ${GUEST_MESSAGE_LIMIT} free messages. Sign in with email to keep chatting.`;
@@ -8459,16 +8670,27 @@ function loadImageOk(url, ms) {
     img.src = url;
   });
 }
-/* Image chain: Pollinations (no key) first, then Puter (only if signed in), then openapi.com (server token).
-   Puter sign-in is asked for only when every other option has failed. */
+/* Image chain, in order:
+   1. Pollinations through the server (holds POLLINATIONS_API_KEY; watermark removed).
+   2. Puter, only if the user is signed in (no watermark).
+   3. openapi.com through the server (holds OPENAPI_TOKEN).
+   4. Pollinations without a key. Last resort only: the anonymous tier can add a watermark.
+   If all four fail and Puter is not signed in, the reply asks for a Puter sign-in. */
 async function fillImageMessage(assistantMsg, prompt) {
   const attempts = [];
   const setImage = src => { assistantMsg.genImage = src; assistantMsg.content = ''; };
+  const withTimeout = ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c; };
 
-  const pollinationsUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.slice(0, 1000))}`
-    + `?width=1024&height=1024&nologo=true&model=flux&seed=${Math.floor(Math.random() * 1e9)}`;
-  if (await loadImageOk(pollinationsUrl, 90000)) return setImage(pollinationsUrl);
-  attempts.push('Pollinations: no picture came back');
+  try {
+    const ctrl = withTimeout(90000);
+    const r = await fetch('/api/image?provider=pollinations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }), signal: ctrl.signal });
+    if (!r.ok) throw new Error(`status ${r.status}`);
+    const j = await r.json();
+    if (!j?.data) throw new Error('no image came back');
+    return setImage(`data:${j.mimeType || 'image/jpeg'};base64,${j.data}`);
+  } catch (err) {
+    attempts.push('Pollinations: ' + (err?.message || 'failed'));
+  }
 
   let puterSignedIn = false;
   try {
@@ -8489,11 +8711,9 @@ async function fillImageMessage(assistantMsg, prompt) {
     }
   }
 
-  const openapiUrl = '/api/image?provider=openapi';
   try {
-    const ctrl = new AbortController();
-    setTimeout(() => ctrl.abort(), 90000);
-    const r = await fetch(openapiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }), signal: ctrl.signal });
+    const ctrl = withTimeout(90000);
+    const r = await fetch('/api/image?provider=openapi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }), signal: ctrl.signal });
     if (!r.ok) throw new Error(`status ${r.status}`);
     const j = await r.json();
     if (!j?.data) throw new Error('no image came back');
@@ -8502,15 +8722,37 @@ async function fillImageMessage(assistantMsg, prompt) {
     attempts.push('Open API: ' + (err?.message || 'failed'));
   }
 
+  const keyless = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.slice(0, 1000))}`
+    + `?width=1024&height=1024&nologo=true&model=flux&seed=${Math.floor(Math.random() * 1e9)}`;
+  if (await loadImageOk(keyless, 90000)) return setImage(keyless);
+  attempts.push('Pollinations without a key: no picture came back');
+
   if (!puterSignedIn) {
     puterPending = { msg: assistantMsg, kind: 'image', arg: prompt };
-    assistantMsg.content = `Free image sources could not make this picture right now. To try Puter, connect your Puter account first. Puter handles the sign-in, and it may ask you to verify your phone number.\n\n<button type="button" class="textbtn" data-puter-signin>Connect Puter account</button>`;
+    assistantMsg.content = `The image services could not make this picture right now. To try Puter, connect your Puter account first. Puter handles the sign-in, and it may ask you to verify your phone number.\n\n<button type="button" class="textbtn" data-puter-signin>Connect Puter account</button>`;
     return;
   }
   assistantMsg.content = `_Could not make that picture. ${attempts.join(' · ')}_`;
 }
+/* Video: keyed Pollinations through the server route (its own key). The file is shown in the reply. */
+async function fillVideoMessage(assistantMsg, prompt) {
+  assistantMsg.content = '';
+  try {
+    const ctrl = new AbortController();
+    setTimeout(() => ctrl.abort(), 600000);
+    const r = await fetch('/api/video', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }), signal: ctrl.signal });
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      throw new Error(j.error || `status ${r.status}`);
+    }
+    assistantMsg.genVideo = URL.createObjectURL(await r.blob());
+  } catch (err) {
+    assistantMsg.content = `_Could not make that video. ${err?.message || 'the request failed'}_`;
+  }
+}
 async function fillPuterMessage(assistantMsg, kind, arg) {
   if (kind === 'image') return fillImageMessage(assistantMsg, arg);
+  if (kind === 'video') return fillVideoMessage(assistantMsg, arg);
   try {
     const puter = await ensurePuter();
     const signedIn = typeof puter.auth?.isSignedIn === 'function' && puter.auth.isSignedIn();
@@ -8532,7 +8774,7 @@ async function runPuterCommand(kind, arg, rawText) {
   const now = Date.now();
   if (c.messages.length === 0) c.title = titleFor(arg);
   c.messages.push({ role: 'user', content: rawText, shown: rawText, images: [], ts: now });
-  const assistantMsg = { role: 'assistant', content: '', reasoning: '', ts: now, model: kind === 'speak' ? 'puter:txt2speech' : 'puter:txt2img' };
+  const assistantMsg = { role: 'assistant', content: '', reasoning: '', ts: now, model: kind === 'speak' ? 'puter:txt2speech' : kind === 'video' ? 'pollinations:video' : 'puter:txt2img' };
   c.messages.push(assistantMsg);
   c.updated = Date.now();
   persist();
@@ -8569,9 +8811,16 @@ async function send(text) {
   }
   if (prefs.cli) cliEchoes = [];
   if ((!text && !pending.length) || busy) return;
-  if (guestLimitReached()) { toast('Sign in to keep chatting.'); return requireSignIn(); }
-  const mediaCmd = text.match(/^\/(image|img|speak)\s+([\s\S]+)/i);
-  if (mediaCmd && !pending.length) return runPuterCommand(mediaCmd[1].toLowerCase() === 'speak' ? 'speak' : 'image', mediaCmd[2].trim(), text);
+  if (guestLimitReached() && !usesOwnAccount(oneShotModel || selectedModel())) { toast('Sign in to keep chatting.'); return requireSignIn(); }
+  const mediaCmd = text.match(/^\/(image|img|speak|video|vid)\s+([\s\S]+)/i);
+  if (mediaCmd && !pending.length) {
+    const kindOf = { speak: 'speak', video: 'video', vid: 'video' }[mediaCmd[1].toLowerCase()] || 'image';
+    return runPuterCommand(kindOf, mediaCmd[2].trim(), text);
+  }
+  const wantsVideo = !pending.length
+    && /\b(?:make|create|generate|render|produce)\b[^.?!\n]{0,40}\b(?:video|clip|animation)s?\b/i.test(text)
+    && !/\b(?:component|tag|element|src|file|code|css|html|react|api|upload|url|function|class|script|docker|sql|library)\b/i.test(text);
+  if (wantsVideo) return runPuterCommand('video', text, text);
   /* Plain requests such as "make me an image of a fox" use the same image tool. Code requests are excluded. */
   const wantsImage = !pending.length
     && /\b(?:make|create|generate|draw|paint|render|design|give me|produce)\b[^.?!\n]{0,40}\b(?:image|picture|photo|illustration|drawing|painting|artwork|wallpaper|logo)s?\b|^\s*(?:draw|paint)\s+(?:me\s+)?(?:a|an|the)\b/i.test(text)
@@ -8583,10 +8832,10 @@ async function send(text) {
     toast('Add your Open API token in Settings first.');
     return;
   }
-  if (String(useModel).startsWith('puter:') && !(window.puter?.auth && typeof window.puter.auth.isSignedIn === 'function' && window.puter.auth.isSignedIn())) {
-    openSettings();
-    renderPuterAccount();
-    toast('Connect your account in Settings to use Anthropic models.');
+  if (String(useModel).startsWith('puter:') && !(await puterSignedInNow())) {
+    /* Opens Puter's sign-in directly, then sends the same message once the account is connected. */
+    toast('Connect your Puter account to use this model.');
+    connectPuterAccount().then(() => { if (puterAccount.signedIn) send(text); });
     return;
   }
   if (String(useModel).startsWith('anthropic:') && !String(prefs.anthropicKey || '').trim()) {
@@ -8611,7 +8860,7 @@ async function send(text) {
     : text;
   const textFiles = files.filter(f => f.text !== undefined);
   const images = files.filter(f => f.image).map(f => f.image);
-  if (!signedIn()) localStorage.setItem(GUEST_KEY, String(guestUsed() + 1));
+  if (!signedIn() && !usesOwnAccount(useModel)) localStorage.setItem(GUEST_KEY, String(guestUsed() + 1));
   const c = ensureCurrent();
   let apiText = text + textFiles.map(f => `\n\n--- Attached file: ${f.name} ---\n${f.text}`).join('');
   const project = visibleProjects().find(p => p.id === c.projectId);
