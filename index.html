@@ -3266,7 +3266,7 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
               <div class="model-wrap" id="modelWrap">
                 <button type="button" class="model-trigger" id="modelBtn" title="Choose model" aria-haspopup="listbox" aria-expanded="false">
                   <span class="model-logo-wrap" id="modelBadgeWrap"></span>
-                  <span class="model-trigger-name" id="modelLabel">GPT 6 Luna</span>
+                  <span class="model-trigger-name" id="modelLabel">Auto</span>
                   <svg class="model-chevron" viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M3 4.5 6 8l3-3.5"/></svg>
                 </button>
                 <div class="model-menu" id="modelMenu" hidden>
@@ -3600,7 +3600,7 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
     <span class="spacer"></span>
     <button id="agentClose" class="icon-btn" aria-label="Close Agent Mode">×</button>
   </div>
-  <div class="agent-context"><span id="agentProjectName">No project selected</span><span id="agentModelName">GPT 6 Luna</span></div>
+  <div class="agent-context"><span id="agentProjectName">No project selected</span><span id="agentModelName">Auto</span></div>
   <div class="agent-layout">
     <aside class="agent-side"><h4>Plan &amp; progress</h4><ol class="agent-plan" id="agentPlan"><li><span class="agent-step-dot">1</span><span>Describe a project task to begin.</span></li></ol></aside>
     <section class="agent-main">
@@ -4139,7 +4139,7 @@ const ICONS = {
 };
 
 // Fallback list. On load, Kepler replaces this with the live model list.
-const AUTO_MODEL = { group: 'General', id: 'openrouter/free', name: 'GPT 6 Luna' };
+const AUTO_MODEL = { group: 'General', id: 'openrouter/free', name: 'Auto' };
 /* Route Kilo requests through Kepler's same-origin function to avoid browser CORS failures. */
 const KILO_GATEWAY_BASE = '/api/kilo?path=';
 const KILO_AUTO_MODEL = {
@@ -7565,7 +7565,8 @@ function nextAvailableModel(failed) {
   const bad = new Set([...(prefs.badModels || []), failed].filter(Boolean));
   const pool = visibleModels().filter(m =>
     !bad.has(m.id) && !isBlockedModel(m.id) &&
-    !m.id.startsWith('webllm:') && m.id !== CATION_ID && m.id !== failed
+    !m.id.startsWith('webllm:') && m.id !== CATION_ID && m.id !== failed &&
+    !(m.id.startsWith('puter:') && /claude/i.test(m.id))
   );
   if (prefs.codeMode) {
     const poll = pool.find(m => m.id.startsWith('pollinations:') && /gpt|openai/i.test(m.id + (m.name || '')));
@@ -8451,9 +8452,22 @@ let puterPending = null;
    Pollinations and openapi.com keys, so users never see or enter them. */
 async function fillImageMessage(assistantMsg, prompt) {
   const attempts = [];
+  /* Creating images requires a Puter sign-in first, whichever provider ends up making the picture. */
+  let puterSignedIn = false;
+  try {
+    const puterFirst = await ensurePuter();
+    puterSignedIn = typeof puterFirst.auth?.isSignedIn === 'function' && puterFirst.auth.isSignedIn();
+  } catch (err) {
+    attempts.push('Puter: ' + puterErr(err));
+  }
+  if (!puterSignedIn) {
+    puterPending = { msg: assistantMsg, kind: 'image', arg: prompt };
+    assistantMsg.content = `To create images, connect your Puter account first. Puter handles the sign-in, and it may ask you to verify your phone number.\n\n<button type="button" class="textbtn" data-puter-signin>Connect Puter account</button>`;
+    return;
+  }
   const withTimeout = () => { const c = new AbortController(); setTimeout(() => c.abort(), 90000); return c; };
   const setImage = (src, provider) => {
-    assistantMsg.content = `![${prompt.replace(/[\[\]]/g, '').slice(0, 120)}](${src})\n\nMade with ${provider}: ${prompt}`;
+    assistantMsg.content = `![${prompt.replace(/[\[\]]/g, '').slice(0, 120)}](${src})`;
   };
   const viaServer = async (name, url) => {
     try {
@@ -8472,14 +8486,7 @@ async function fillImageMessage(assistantMsg, prompt) {
   const pollinations = await viaServer('Pollinations', '/api/image?provider=pollinations');
   if (pollinations) return setImage(pollinations, 'Pollinations');
 
-  let puterSignedIn = false;
-  try {
-    const puter = await ensurePuter();
-    puterSignedIn = typeof puter.auth?.isSignedIn === 'function' && puter.auth.isSignedIn();
-  } catch (err) {
-    attempts.push('Puter: ' + puterErr(err));
-  }
-  if (puterSignedIn) {
+  {
     try {
       const puter = await ensurePuter();
       const img = await puter.ai.txt2img(prompt);
@@ -8494,11 +8501,6 @@ async function fillImageMessage(assistantMsg, prompt) {
   const openapi = await viaServer('Open API', '/api/image?provider=openapi');
   if (openapi) return setImage(openapi, 'Open API');
 
-  if (!puterSignedIn) {
-    puterPending = { msg: assistantMsg, kind: 'image', arg: prompt };
-    assistantMsg.content = `Pollinations and Open API could not make this picture right now. To try Puter, connect your Puter account first. Puter handles the sign-in, and it may ask you to verify your phone number.\n\n<button type="button" class="textbtn" data-puter-signin>Connect Puter account</button>`;
-    return;
-  }
   assistantMsg.content = `_Could not make that picture. ${attempts.join(' · ')}_`;
 }
 async function fillPuterMessage(assistantMsg, kind, arg) {
