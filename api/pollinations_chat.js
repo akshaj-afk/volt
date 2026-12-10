@@ -11,6 +11,7 @@
 //   POST  /api/pollinations_chat?op=image           body { prompt } -> { mimeType, data } (base64)
 //   POST  /api/pollinations_chat?op=openapi-image   body { prompt } -> { mimeType, data } (base64)
 //   POST  /api/pollinations_chat?op=video           body { prompt, seconds } -> MP4 file
+//   POST  /api/pollinations_chat?op=openapi-chat    body { model, message, session? } -> streamed reply (Open API)
 // Video takes minutes to render, so raise the function timeout on your host.
 
 import { Readable } from 'node:stream';
@@ -142,6 +143,31 @@ async function video(body, res) {
   }
 }
 
+async function openapiChat(body, res) {
+  const token = process.env.OPENAPI_TOKEN;
+  if (!token) return res.status(503).json({ error: 'OPENAPI_TOKEN is not set on the server' });
+  const { model, message, session } = body;
+  if (!model || !message) return res.status(400).json({ error: 'model and message are required' });
+  const url = session ? 'https://ai.openapi.com/chat/' + encodeURIComponent(session) : 'https://ai.openapi.com/chat';
+  try {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ model, message, stream: true, answerFormat: 'markdown' })
+    });
+    if (!r.ok) {
+      /* Keep openapi.com's own error body (for example code 455 for an expired session). */
+      const text = await r.text();
+      res.setHeader('Content-Type', 'application/json');
+      return res.status(r.status).send(text);
+    }
+    res.setHeader('Content-Type', 'text/event-stream');
+    Readable.fromWeb(r.body).pipe(res);
+  } catch (err) {
+    return res.status(502).json({ error: 'Open API could not be reached' });
+  }
+}
+
 export default async function handler(req, res) {
   const op = String(req.query?.op || '');
   if (req.method === 'GET') return listModels(res);
@@ -151,5 +177,6 @@ export default async function handler(req, res) {
   if (op === 'image') return keyedImage(body, res);
   if (op === 'openapi-image') return openapiImage(body, res);
   if (op === 'video') return video(body, res);
+  if (op === 'openapi-chat') return openapiChat(body, res);
   return res.status(400).json({ error: 'op must be chat, image, openapi-image or video' });
 }
