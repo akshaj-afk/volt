@@ -4145,7 +4145,9 @@ const ICONS = {
 // Fallback list. On load, Kepler replaces this with the live model list.
 const AUTO_MODEL = { group: 'General', id: 'openrouter/free', name: 'Auto' };
 /* Route Kilo requests through Kepler's same-origin function to avoid browser CORS failures. */
-const KILO_GATEWAY_BASE = '/api/kilo?path=';
+/* Kilo goes through the same server relay as the other gateways (api/llmhub.js). */
+const KILO_CHAT_URL = '/api/llmhub?provider=kilo';
+const KILO_MODELS_URL = '/api/llmhub?provider=kilo&path=models';
 const KILO_AUTO_MODEL = {
   group: 'Automatic',
   id: 'kilo:kilo-auto/free',
@@ -5048,7 +5050,7 @@ function wireByokSettings() {
 async function loadProviderModels() {
   const [openRouter, kilo, pollinations, gateway, llm7, ...locals] = await Promise.all([
     fetchCatalogue('https://openrouter.ai/api/v1/models', 8000),
-    fetchCatalogue(KILO_GATEWAY_BASE + 'models', 4000),
+    fetchCatalogue(KILO_MODELS_URL, 4000),
     fetchCatalogue('https://text.pollinations.ai/models', 5000),
     fetchGatewayCatalog(),
     fetchCatalogue('https://api.llm7.io/v1/models', 4000),
@@ -7977,7 +7979,7 @@ const DIRECT_ROUTE_WIRE = {
   ovhcloud:  { general: 'gpt-oss-20b', coding: 'gpt-oss-20b', reasoning: 'gpt-oss-120b', research: 'Meta-Llama-3_3-70B-Instruct' }
 };
 function extraRouteEntries(category) {
-  const out = [{ model: 'kilo:kilo-auto/free', url: KILO_GATEWAY_BASE + 'chat/completions', wire: 'kilo-auto/free', limit: 7000, plain: true }];
+  const out = [{ model: 'kilo:kilo-auto/free', url: KILO_CHAT_URL, wire: 'kilo-auto/free', limit: 7000, plain: true }];
   for (const id of ['llmfaucet', 'aihorde', 'grexlabs', 'ovhcloud']) {
     const wire = DIRECT_ROUTE_WIRE[id][category];
     out.push({ model: `${id}:${wire}`, url: '/api/llmhub?provider=' + id, wire, limit: 7000, plain: true });
@@ -8428,8 +8430,8 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
   } else if (useModel.startsWith('puter:')) {
     res = puterSSEResponse(useModel, reqMessages, ctrl.signal);
   } else if (useModel.startsWith('kilo:')) {
-    /* Kepler's same-origin API route forwards requests to Kilo. */
-    res = await viaProvider(KILO_GATEWAY_BASE + 'chat/completions', {
+    /* Kepler's same-origin relay forwards requests to Kilo. */
+    res = await viaProvider(KILO_CHAT_URL, {
       model: useModel.slice('kilo:'.length),
       stream: true,
       ...reasoningPayload(),
