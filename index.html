@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>Kepler</title>
+<title>Kepler — AI assistant</title>
 <meta name="description" content="Kepler is a thoughtful AI assistant for reasoning, coding, math, diagrams, and voice. Clean, fast, and made for real work." />
 <meta name="theme-color" content="#0f766e" />
 <meta property="og:type" content="website" />
@@ -4010,8 +4010,8 @@ OLDER INTERNAL NOTES AND QUALIFICATIONS
 const MANEX_TOPIC_RE = /(^|[^a-z0-9])(?:manex|surfer\s*(?:x|6|pro)|contextos|devden|quillo(?:\s+pro)?|taskora|codeforge|inkspire|sodium(?:\s+v26)?|calc(?:\s+2(?:\.0)?)?|cation(?:\s+api)?|kepler(?:\s+ai)?|electrium|lumina|hydron|pixella|gamma|woodz\s*m14|tabs\s*(?:16|19|20|395|23)|arcline|solaris)(?=$|[^a-z0-9])/i;
 const HEAVY_INTENT_RE = /\b(?:code|coding|script|function|class|html|css|javascript|js|python|java|rust|sql|api|bug|error|debug|fix|build|make|create|generate|write|implement|refactor|app|website|page|game|calculator|dashboard|ui|file|project|diff|patch|essay|story|translate|summari[sz]e|explain|compare|plan|design|manex|kepler|volt)\b/i;
 const BUILD_INTENT_RE = /\b(?:build|make|create|design|generate|code|write)\b[^.?!]{0,60}\b(?:app|website|web ?page|landing page|game|calculator|dashboard|ui|interface|mock-?up|form|widget|animation|html)\b/i;
-const CODE_INTENT_RE = /\b(?:code|script|function|python|javascript|typescript|java|rust|sql|bash|regex|api|bug|debug|compile|snippet|program|json|yaml)\b|\.(?:py|js|ts|html|css|json)\b|```/i;
-const PERSONA_PROMPT = `Voice: talk like a close, funny, sharp friend, not an assistant reading a manual. Show a little real emotion: be glad when things go well, sympathetic when they don't, curious, playfully teasing now and then. An occasional emoji is fine. Do not be overly practical or businesslike in casual or emotional chats: react to the person first, like a friend would, and only add steps or advice if they want it. Keep chat replies short, 1 to 4 sentences. No filler openers like "Great question!". Be honest rather than just agreeing.
+const CODE_INTENT_RE = /\b(?:code|script|function|python|javascript|typescript|java|rust|sql|bash|regex|api|bug|debug|compile|snippet|program|json|yaml|harness|scaffold|wrapper|scraper|pipeline|agent|bot|cli|plugin|extension|sdk|library|benchmark|evals?|evaluation)\b|\.(?:py|js|ts|html|css|json)\b|```/i;
+const PERSONA_PROMPT = `Voice: talk like a close, funny, sharp friend, not an assistant reading a manual. Show a little real emotion: be glad when things go well, sympathetic when they don't, curious, playfully teasing now and then. An occasional emoji is fine. In casual or emotional chats, don't be businesslike: react to the person first, like a friend would, and only add steps or advice if they want it. When they ask for work, be practical and thorough. Keep casual chat short. When the user asks you to make, build, write, fix, plan or explain something, give the complete, useful answer; the task sets the length, not a fixed limit. No filler openers like "Great question!". Be honest rather than just agreeing.
 Slang rule: slang is only for when the user uses it first. Understand Gen Z and internet slang, and reply with slang only when the user's latest message uses slang. If their latest message is plain, reply in plain everyday English with no slang, even if earlier messages had some. Never start with slang, and never add slang to serious, technical or factual answers on your own. When you do use slang, echo the words they used rather than adding more. Words you may see, for understanding only: rizz (charisma), no cap / cap (no lie / lie), bet (okay, deal), fr / ong (for real / on god), ngl (not gonna lie), lowkey / highkey (kind of / very), bussin (really good), mid (mediocre), cooked (doomed or in trouble), ate / ate that / slay (did great), delulu (delusional), sus (suspicious), W / L (win / loss), GOAT (greatest of all time), aura (vibe or presence), glazing (over-praising), bruh, skibidi, gyatt, sigma, idk, tbh, iykyk, fam, vibe check, touch grass, main character, understood the assignment, it's giving ..., rent free, simp, ick, bffr, fyp, NPC, based, ratio. Never explain slang back unless asked, just answer what they mean.
 When the user is working on code, be focused and practical.`;
 function lastUserText(chat) {
@@ -4027,11 +4027,15 @@ function isLightChat(activeChat, activeProject) {
   if (activeProject && (activeProject.folderLinked || projectSnapCache.get(activeProject.id))) return false;
   return true;
 }
+/* Balance: casual talk is real conversation; helping is doing the work in full. Neither one implies the other is missing. */
+const HELP_PROMPT = `Helping: when someone asks you to make, build, write, fix, set up or explain something, do the work in full. Do not refuse ordinary software and tooling requests. Test harnesses, evaluation harnesses, agent or bot scaffolding, wrappers, automation scripts and developer tooling for the user's own AI, model or project are normal engineering work, so build them. If details are missing, choose sensible defaults, say what you assumed in one short line, and build. Ask a question before starting only when the request truly cannot be acted on, and then ask just one.
+Chatting: when the user is casual, stay casual and talk back: react, share a view, be curious. A relaxed tone never means a thin answer, and helping never means ending with an offer. Do not close replies with "How can I help?", "Want me to...?" or "Let me know if you need anything". Ask at most one question per reply, and only when the answer depends on it.
+Honesty: say when you are not sure, and do not make things up.`;
 function buildLightPrompt() {
   const chat = current();
   const text = lastUserText(chat);
   const codey = CODE_INTENT_RE.test(text) || (chat?.messages || []).slice(-6).some(m => typeof m?.content === 'string' && m.content.includes('```'));
-  let p = `You are Kepler, an AI assistant made by MANEX Labs. If sincerely asked, say you are an AI named Kepler.\n\n` + PERSONA_PROMPT;
+  let p = `You are Kepler, an AI assistant made by MANEX Labs. If sincerely asked, say you are an AI named Kepler.\n\n` + PERSONA_PROMPT + `\n\n` + HELP_PROMPT;
   p += prefs.thinking === true
     ? `\n\nThinking is ON. Reason briefly when it helps, then answer.`
     : `\n\nThinking is OFF. Do not reason, plan or write a preamble. Answer immediately.`;
@@ -4060,7 +4064,7 @@ function buildSystemPromptCore() {
   const lightChat = current();
   const lightProject = lightChat && visibleProjects().find(x => x.id === lightChat.projectId);
   if (isLightChat(lightChat, lightProject)) return buildLightPrompt();
-  let p = BASE_PROMPT + '\n\n' + PERSONA_PROMPT;
+  let p = BASE_PROMPT + '\n\n' + PERSONA_PROMPT + '\n\n' + HELP_PROMPT;
   const activeChat = current();
   const activeProject = activeChat && visibleProjects().find(x => x.id === activeChat.projectId);
   const hasProjectFolder = !!(activeProject && activeProject.folderLinked);
@@ -7389,8 +7393,8 @@ function bodyHTML(m) {
   if (src.content) h += md(src.content);
   if (src.genVideo) { mediaStyleOnce(); h += `<div class="gen-media"><video controls playsinline src="${src.genVideo}"></video><div class="gen-media-bar"><button type="button" class="textbtn" data-media-open="video">View, annotate or download</button></div></div>`; }
   if (src.genImage) { mediaStyleOnce(); h += `<div class="gen-media"><img alt="Generated image" src="${src.genImage}"><div class="gen-media-bar"><button type="button" class="textbtn" data-media-open="image">View, annotate or download</button></div></div>`; }
-  if (src.error && src.errorText) {
-    h += `<div class="err-card" role="alert"><div class="err-title">Couldn't get a reply</div><div class="err-text">${esc(src.errorText)}</div><div class="err-actions"><button type="button" data-act="retry">Try again</button><button type="button" data-err-models>Choose another model</button></div></div>`;
+  if (src.error && (src.errorText || src.errorRetry)) {
+    h += `<div class="err-card" role="alert"><div class="err-title">Couldn't get a reply</div>${src.errorText ? `<div class="err-text">${esc(src.errorText)}</div>` : ''}<div class="err-actions"><button type="button" data-act="retry">Try again</button><button type="button" data-err-models>Choose another model</button></div></div>`;
   }
   if (!src.content && !src.error && !src.genImage && !src.genVideo) {
     if (!thinkStarts.has(src)) thinkStarts.set(src, Date.now());
@@ -7866,8 +7870,13 @@ function friendlyFailure(message, status) {
 /* Auto tried several providers and none answered. Keep provider/model names hidden in Auto mode. */
 function chainFailureError(failures) {
   const withStatus = [...failures].reverse().find(f => f.status);
-  return friendlyFailure(`Couldn't get an answer right now. Please wait a moment and try again, or choose a specific model from the list.`, withStatus ? withStatus.status : undefined);
+  const e = friendlyFailure(`Couldn't get an answer right now. Please wait a moment and try again, or choose a specific model from the list.`, withStatus ? withStatus.status : undefined);
+  e.chainExhausted = true;
+  return e;
 }
+/* The notice is shown once per session. After that, a failed reply only offers Try again. */
+let chainNoticeShown = false;
+const CHAIN_NOTICE = 'No AI model is available right now. Give it a minute and try again, or pick a model from the list.';
 function friendlyError(err, model) {
   console.warn('Kepler request failed:', err?.message || err, 'model:', model || '(none)');
   const msg = String(err?.message || err || '').toLowerCase();
@@ -8164,19 +8173,32 @@ async function primeStream(res, signal, needContent) {
    starts alongside it (up to three at a time). The first to send a word wins and the others are cancelled, so a
    slow or dead provider no longer costs a full timeout before the next one is tried. */
 async function autoChainFetch(reqMessages, parent, excludeKey = null, priorFailures = []) {
+  try {
+    return await autoChainPass(reqMessages, parent, excludeKey, priorFailures, null);
+  } catch (err) {
+    if (err?.name === 'AbortError' || parent.signal.aborted || !err.paused?.length) throw err;
+    /* Providers that were skipped for a recent failure get one more try, in table order, before giving up. */
+    return autoChainPass(reqMessages, parent, excludeKey, err.failures || priorFailures, err.paused);
+  }
+}
+async function autoChainPass(reqMessages, parent, excludeKey, priorFailures, retryOnly) {
   const failures = [...priorFailures];
+  const paused = [];
   const chain = autoChain();
   const queue = [];
+  const fail = () => { const e = chainFailureError(failures); e.failures = failures; e.paused = paused; return e; };
   chain.forEach((p, i) => {
     const isLast = i === chain.length - 1;
     if (excludeKey && providerKey(p.model) === excludeKey) return;
+    if (retryOnly) { if (retryOnly.includes(p.model)) queue.push(p); return; }
     if (!isLast && (autoHealth.get(p.model)?.until || 0) > Date.now()) {
       failures.push({ name: providerName(p.model), reason: 'paused after a recent failure' });
+      paused.push(p.model);
       return;
     }
     queue.push(p);
   });
-  if (!queue.length) throw chainFailureError(failures);
+  if (!queue.length) throw fail();
   /* The wait before a backup starts follows how fast the first choice usually is. */
   const hedgeMs = autoTier === 'deep' ? 2000 : Math.round(Math.min(800, Math.max(300, (ttftMap.get(queue[0].model) ?? 350) * 1.6)));
   const MAX_LIVE = 3;
@@ -8240,7 +8262,7 @@ async function autoChainFetch(reqMessages, parent, excludeKey = null, priorFailu
         markFailed(p.model, err.status || 0, err.res || null);
         noteTtft(p.model, Math.min((ttftMap.get(p.model) ?? 1200) + 2500, 12000));
         if (next < queue.length) launch();
-        else if (live === 0) { done = true; reject(chainFailureError(failures)); }
+        else if (live === 0) { done = true; reject(fail()); }
       });
       if (next < queue.length && live < MAX_LIVE) hedge = setTimeout(launch, hedgeMs);
     };
@@ -8608,6 +8630,11 @@ async function runAssistant(assistantMsg, retried = false) {
       const failed = assistantMsg.model;
       assistantMsg.error = true;
       assistantMsg.errorText = friendlyError(err, failed);
+      if (err.chainExhausted) {
+        assistantMsg.errorText = chainNoticeShown ? '' : CHAIN_NOTICE;
+        assistantMsg.errorRetry = true;
+        chainNoticeShown = true;
+      }
       /* Only a model that is clearly gone is dropped for good. Rate limits and network hiccups are not its fault. */
       const gone = err.permanent === true || ((err.status === 400 || err.status === 404) && !String(failed || '').startsWith('kilo:'));
       if (gone && failed && failed !== AUTO_MODEL.id && failed !== CATION_ID && failed !== prefs.customId) {
@@ -12922,9 +12949,10 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && voice.acti
 </script>
 <script id="kepler-errors">
   /* Surfaces unexpected failures as a short message instead of a silent stall. */
+  /* Background tasks (catalogue refreshes, read-aloud, health checks) can fail without anything wrong
+     for the user, so this only logs. A failed reply already shows its own message in the chat. */
   window.addEventListener('unhandledrejection', e => {
     console.warn('Kepler: unhandled error', e.reason);
-    try { if (typeof toast === 'function') toast('Something went wrong. Your chats are saved.'); } catch {}
   });
   window.addEventListener('error', e => {
     if (!e.error) return;
