@@ -12704,6 +12704,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && voice.acti
   html:not([data-theme="redblack"]):not([data-mode="cli"]) .aurora {
     position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
     filter: blur(12px) saturate(1.25); transform: translateZ(0);
+    transition: opacity .9s ease, visibility .9s ease;
   }
   @media (max-width: 760px) {
     html:not([data-theme="redblack"]):not([data-mode="cli"]) .aurora { filter: blur(9px) saturate(1.25); }
@@ -12897,6 +12898,16 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && voice.acti
   /* Code: no card, just the gutter */
   html[data-mode="cli"] .code { background: none; border: 0; box-shadow: none; border-radius: 0; }
   html[data-mode="cli"] .code-head { display: none; }
+
+  /* Once a chat starts (data-home="0") the aurora fades out, its animation stops,
+     and the background stays still. Going back to the home screen brings it back. */
+  html[data-home="0"]:not([data-mode="cli"]) .aurora { opacity: 0; visibility: hidden; }
+  html[data-home="0"]:not([data-mode="cli"]) .aurora i { animation-play-state: paused; }
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) body::after { transition: opacity .9s ease; }
+  html[data-home="0"]:not([data-theme="redblack"]):not([data-mode="cli"]) body::after { opacity: 0; }
+  /* With the aurora gone the sidebar gets its own solid colour back, instead of showing the plain background */
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .sidebar { transition: background-color .9s ease; }
+  html[data-home="0"]:not([data-theme="redblack"]):not([data-mode="cli"]) .sidebar { background: var(--sidebar) !important; }
 </style>
 <script id="kepler-mobile-input">
   (() => {
