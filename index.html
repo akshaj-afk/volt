@@ -31,7 +31,7 @@
   (function () {
     try {
       var p = JSON.parse(localStorage.getItem('volt_prefs') || '{}');
-      var t = p.theme || 'dark';
+      var t = p.theme || 'light';
       var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
       var r = document.documentElement;
       r.dataset.theme = dark ? 'dark' : 'light';
@@ -3145,6 +3145,7 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
 </head>
 <body>
 <noscript><p style="padding:24px;font-family:sans-serif">Kepler needs JavaScript to run.</p></noscript>
+<div class="aurora" aria-hidden="true"><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="c4"></i></div>
 <div class="app">
 
   <!-- Sidebar -->
@@ -3251,7 +3252,7 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
           <input type="file" id="projFolderInput" webkitdirectory multiple hidden />
           <input type="file" id="fileInput" multiple hidden
             accept="image/*,.txt,.md,.csv,.json,.js,.ts,.jsx,.tsx,.py,.html,.css,.xml,.yaml,.yml,.log,.sql,.java,.c,.cpp,.h,.go,.rs,.rb,.php,.sh" />
-          <textarea id="input" rows="1" placeholder="Message Kepler — type / for skills, Shift+Enter for a new line"></textarea>
+          <textarea id="input" rows="1" placeholder="Ask anything, or type / for skills"></textarea>
           <div class="toolbar">
             <div class="left-tools">
               <div class="tools-menu">
@@ -3438,6 +3439,15 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
         <span class="switch"><input type="checkbox" id="setWeb" /><span class="slider"></span></span>
       </div>
       <p class="set-hint">Kepler searches the web on the server when a question needs current or factual information, reads the best matching pages, and cites them. News, scores, standings, and results are looked up automatically.</p>
+    </section>
+
+    <section>
+      <div class="set-label">Model routing</div>
+      <div class="set-row"><span>Category<span class="sub">Auto picks one from each message. Choose one to always use its order.</span></span>
+        <span class="seg" data-seg="route"><button data-v="auto">Auto</button><button data-v="general">General</button><button data-v="coding">Coding</button><button data-v="reasoning">Reasoning</button><button data-v="research">Research</button></span>
+      </div>
+      <div class="route-order" id="routeOrder"></div>
+      <p class="set-hint">Kepler tries providers in this order. If one fails or is rate-limited, the next takes over, and the failed one is paused for a short while.</p>
     </section>
 
     <section>
@@ -4856,7 +4866,6 @@ async function refreshKeylessProviders() {
   ]);
   buildKeylessCatalogs({ aihorde: horde, grexlabs: grex, ovhcloud: ovh });
 }
-buildKeylessCatalogs({});
 function openApiCatalog() {
   return OPENAPI_MODELS
     .map(m => ({ group: /claude/i.test(m.id) ? 'Anthropic' : 'Open API', id: 'openapi:' + m.id, name: m.name + ' (Open API)' }));
@@ -5137,12 +5146,14 @@ const els = {
 };
 
 let prefs = JSON.parse(localStorage.getItem('volt_prefs') || '{}');
-const PREF_DEFAULTS = { theme: 'dark', size: 'normal', width: 'normal', temp: 1, rate: 1, voice: '', anthropicKey: '', openApiKey: '', byokBase: '', byokKey: '', byokModel: '', localBase: 'http://localhost:11434', localModel: '' };
+const PREF_DEFAULTS = { theme: 'dark', route: 'auto', size: 'normal', width: 'normal', temp: 1, rate: 1, voice: '', anthropicKey: '', openApiKey: '', byokBase: '', byokKey: '', byokModel: '', localBase: 'http://localhost:11434', localModel: '' };
 for (const k in PREF_DEFAULTS) if (prefs[k] === undefined) prefs[k] = PREF_DEFAULTS[k];
 prefs.profile = Object.assign({ name: '', role: '', notes: '' }, prefs.profile);
 if (!Array.isArray(prefs.memory)) prefs.memory = [];
 if (!Array.isArray(prefs.customLocalModels)) prefs.customLocalModels = [];
 if (!Array.isArray(prefs.byokModels)) prefs.byokModels = [];
+/* Load the free model catalogue only after prefs exists (it reads prefs at startup). */
+buildKeylessCatalogs({});
 // Search is optional. Reset the old forced-on setting once so code prompts stay focused.
 if (prefs.webVersion !== 4) { prefs.web = false; prefs.webVersion = 4; }
 if (typeof prefs.web !== 'boolean') prefs.web = false;
@@ -5640,7 +5651,7 @@ function applyAppearance() {
   const r = document.documentElement;
   r.dataset.size = prefs.size === 'compact' || prefs.size === 'large' ? prefs.size : 'normal';
   r.dataset.width = prefs.width === 'narrow' || prefs.width === 'wide' ? prefs.width : 'normal';
-  syncSeg('size'); syncSeg('width');
+  syncSeg('size'); syncSeg('width'); syncSeg('route');
 }
 function cycleTheme() {
   prefs.theme = ({ dark: 'light', light: 'system', system: 'dark' })[prefs.theme || 'dark'];
@@ -6973,9 +6984,24 @@ function mdFallback(text) {
 }
 
 /* ============================ RENDERING ============================ */
-function greeting() {
+function dayPart() {
   const h = new Date().getHours();
-  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  return h < 5 ? 'late' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening';
+}
+function greeting() {
+  return { late: 'Up late', morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening' }[dayPart()];
+}
+const HOME_LINES = {
+  late: ['Quiet hours. What\'s on your mind?', 'Late-night thinking? Let\'s dig in.'],
+  morning: ['What\'s the first thing on your mind?', 'Where should we start this morning?'],
+  afternoon: ['What are we tackling this afternoon?', 'What should we move forward today?'],
+  evening: ['What should we work through tonight?', 'Anything you want to untangle this evening?']
+};
+/* One line per page load, so the greeting does not change on every re-render. */
+function homeLine() {
+  window.__homePick = window.__homePick ?? Math.random();
+  const pool = HOME_LINES[dayPart()];
+  return pool[Math.floor(window.__homePick * pool.length)];
 }
 
 /* ---------- Pinned messages ---------- */
@@ -7046,7 +7072,7 @@ function renderAll(scrollBottom = true) {
       <div class="home-hero">
         <img class="home-orb kepler-home" src="kepler_logo.png" alt="Kepler" />
         <h1>${hp ? `How can I help you in <span class="pj-name">${esc(hp.name)}</span>?` : hello()}</h1>
-        <p>${hp ? 'Chats here follow the instructions of this project.' : 'What are we working on today?'}</p>
+        <p>${hp ? 'Chats here follow the instructions of this project.' : esc(homeLine())}</p>
         ${hp ? '<button class="pj-chip" data-pclear>Leave project</button>' : ''}
       </div>
       <div id="homeSlot"></div>
@@ -7368,7 +7394,7 @@ function bodyHTML(m) {
     if (!thinkStarts.has(src)) thinkStarts.set(src, Date.now());
     const t0 = thinkStarts.get(src);
     const sec = Math.max(0, Math.floor((Date.now() - t0) / 1000));
-    h += `<span class="kthink" role="status" aria-live="polite" data-t="${t0}"><span class="kplanet" aria-hidden="true"><span class="ksun"></span><span class="korbit"><span class="kdot"></span></span></span><span class="kthink-text"><span class="kthink-label">${esc(src.status || 'Getting started')}<span class="kdots" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="kthink-sub">${esc(thinkNote(sec))}</span><span class="ktrack" aria-hidden="true"></span></span></span>`;
+    h += `<span class="kthink" role="status" aria-live="polite" data-t="${t0}"><span class="kplanet kthink-mark" aria-hidden="true"><img src="kepler_logo.png" alt="" /></span><span class="kthink-text"><span class="kthink-label">${esc(src.status || 'Getting started')}<span class="kdots" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="kthink-sub">${esc(thinkNote(sec))}</span><span class="ktrack" aria-hidden="true"></span></span></span>`;
   }
   return h;
 }
@@ -7891,25 +7917,84 @@ function paramsFromName(m) {
    quick (everyday chat: the fastest small models), code, deep (thinking on or a hard problem: big models),
    vision (a picture is attached: only models that can see it). */
 let autoTier = 'quick';
+const RESEARCH_RE = /\b(research|sources?|citations?|cite|compare|comparison|study|studies|survey|literature|papers?|latest|recent|news|evidence|fact[- ]?check)\b/i;
 function classifyMessage(text, hasImages) {
   const t = String(text || '');
   if (hasImages) return 'vision';
+  if (ROUTE_TIER[prefs.route]) return ROUTE_TIER[prefs.route];
   if (prefs.thinking === true || t.length > 1500 || /\b(prove|proof|derive|theorem|integral|step[- ]by[- ]step|reason through)\b/i.test(t)) return 'deep';
   if (prefs.codeMode || /```|\b(code|function|bug|stack ?trace|regex|sql|python|javascript|typescript|html|css|react|compile|refactor|script|api)\b/i.test(t)) return 'code';
+  if (RESEARCH_RE.test(t)) return 'research';
   return 'quick';
 }
-/* Providers in the order they usually answer fastest for each tier, and which of their models to use. */
-const GW_ORDER = {
-  quick: ['cerebras', 'groq', 'gemini', 'cloudflare', 'mistral', 'requesty'],
-  code: ['cerebras', 'groq', 'mistral', 'gemini', 'cloudflare', 'requesty'],
-  deep: ['gemini', 'groq', 'cerebras', 'mistral', 'cloudflare', 'requesty'],
-  vision: ['gemini', 'groq', 'mistral']
+/* ---------- Provider routing ----------
+   One table decides the order for each category. 1 is tried first.
+   Auto routing and the fallback order both read from it. Puter needs a signed-in account,
+   and local models need a server set up in Settings. */
+const ROUTE_CATEGORIES = ['general', 'coding', 'reasoning', 'research'];
+const ROUTE_LABELS = { general: 'General', coding: 'Coding', reasoning: 'Reasoning', research: 'Research' };
+const PROVIDER_RANK = {
+  openrouter:   { label: 'OpenRouter',     general: 1,  coding: 1,  reasoning: 1,  research: 1 },
+  kilo:         { label: 'Kilo',           general: 2,  coding: 2,  reasoning: 2,  research: 2 },
+  llmfaucet:    { label: 'LLMFaucet',      general: 5,  coding: 3,  reasoning: 4,  research: 6 },
+  puter:        { label: 'Puter / Claude', general: 3,  coding: 4,  reasoning: 3,  research: 4 },
+  requesty:     { label: 'Requesty',       general: 6,  coding: 5,  reasoning: 5,  research: 3 },
+  grexlabs:     { label: 'GrexLabs',       general: 6,  coding: 4,  reasoning: 7,  research: 7 },
+  llm7:         { label: 'LLM7',           general: 3,  coding: 7,  reasoning: 8,  research: 8 },
+  pollinations: { label: 'Pollinations',   general: 4,  coding: 8,  reasoning: 9,  research: 9 },
+  cloudflare:   { label: 'Cloudflare',     general: 7,  coding: 6,  reasoning: 6,  research: 5 },
+  ovhcloud:     { label: 'OVHcloud',       general: 8,  coding: 9,  reasoning: 10, research: 10 },
+  aihorde:      { label: 'AI Horde',       general: 9,  coding: 10, reasoning: 11, research: 11 },
+  local:        { label: 'Local models',   general: 10, coding: 6,  reasoning: 7,  research: 10 }
 };
+/* Models whose provider is not in the table (Groq, Cerebras, Gemini, Mistral, Vireonix, Cation) rank after every listed one. */
+const UNLISTED_RANK = 99;
+const TIER_CATEGORY = { quick: 'general', code: 'coding', deep: 'reasoning', research: 'research', vision: 'general' };
+const ROUTE_TIER = { general: 'quick', coding: 'code', reasoning: 'deep', research: 'research' };
+/* Which table row a model belongs to. */
+function routeProvider(model) {
+  const id = String(model || '');
+  const direct = directProviderOf(id);
+  if (direct) return direct;
+  if (id === AUTO_MODEL.id || id.startsWith('openrouter/') || /:free$/.test(id)) return 'openrouter';
+  if (id.startsWith('kilo:')) return 'kilo';
+  if (id.startsWith('puter:')) return 'puter';
+  if (id.startsWith('pollinations:')) return 'pollinations';
+  if (id.startsWith('llm7:')) return 'llm7';
+  if (id.startsWith('local:')) return 'local';
+  if (id.startsWith('gw:')) { const g = id.split(':')[1]; return PROVIDER_RANK[g] ? g : 'unlisted'; }
+  return 'unlisted';
+}
+function routeRank(model, category) {
+  const row = PROVIDER_RANK[routeProvider(model)];
+  return row ? row[category] : UNLISTED_RANK;
+}
+/* Providers reached from the Auto chain by the same proxy routes the manual model picks use. */
+const DIRECT_ROUTE_WIRE = {
+  llmfaucet: { general: 'auto:fast', coding: 'auto:coding', reasoning: 'auto:smart', research: 'auto:smart' },
+  aihorde:   { general: 'koboldcpp/Qwen3-4B', coding: 'koboldcpp/Qwen3-4B', reasoning: 'koboldcpp/Qwen3-4B', research: 'koboldcpp/Qwen3-4B' },
+  grexlabs:  { general: 'meta/llama-3.2-3b:free', coding: 'meta/llama-4-maverick:free', reasoning: 'deepseek/deepseek-v4:free', research: 'deepseek/deepseek-v4:free' },
+  ovhcloud:  { general: 'gpt-oss-20b', coding: 'gpt-oss-20b', reasoning: 'gpt-oss-120b', research: 'Meta-Llama-3_3-70B-Instruct' }
+};
+function extraRouteEntries(category) {
+  const out = [{ model: 'kilo:kilo-auto/free', url: KILO_GATEWAY_BASE + 'chat/completions', wire: 'kilo-auto/free', limit: 7000, plain: true }];
+  for (const id of ['llmfaucet', 'aihorde', 'grexlabs', 'ovhcloud']) {
+    const wire = DIRECT_ROUTE_WIRE[id][category];
+    out.push({ model: `${id}:${wire}`, url: '/api/llmhub?provider=' + id, wire, limit: 7000, plain: true });
+  }
+  if (prefs.localBase && prefs.localModel) {
+    out.push({ model: 'local:' + encodeURIComponent(prefs.localBase) + ':' + prefs.localModel,
+      url: String(prefs.localBase).replace(/\/+$/, '') + '/v1/chat/completions', wire: prefs.localModel, limit: 12000, plain: true });
+  }
+  return out;
+}
+const GW_PROVIDERS = ['cloudflare', 'requesty', 'cerebras', 'groq', 'gemini', 'mistral'];
 const GW_PICK = {
   quick: /8b|lite|nano|flash|small|mini|20b|gemma|nemo|lightning/i,
   code: /coder|codestral|devstral|gpt-oss-120b|qwen|70b|flash/i,
   deep: /gpt-oss-120b|235b|120b|70b|2\.5-flash$|large|medium|reason|ultra/i,
-  vision: /scout|maverick|pixtral|flash|vision|-vl/i
+  vision: /scout|maverick|pixtral|flash|vision|-vl/i,
+  research: /70b|120b|gpt-oss|flash|large|mini|scout|llama/i
 };
 /* Learned speed: the time each model took to send its first word, smoothed over recent replies. */
 const ttftMap = (() => { try { return new Map(JSON.parse(localStorage.getItem('kepler_ttft') || '[]')); } catch { return new Map(); } })();
@@ -7922,7 +8007,7 @@ const gwHas = id => gatewayCatalog.some(m => m.id.startsWith(`gw:${id}:`));
 function gwEntries(tier) {
   const size = w => paramsFromName({ id: w }) ?? 40;
   const out = [];
-  (GW_ORDER[tier] || GW_ORDER.quick).forEach((provider, rank) => {
+  GW_PROVIDERS.forEach((provider) => {
     const prefix = `gw:${provider}:`;
     let wires = gatewayCatalog.filter(m => m.id.startsWith(prefix)).map(m => m.id.slice(prefix.length));
     if (!wires.length && (provider === 'requesty' || provider === 'cloudflare')) {
@@ -7933,7 +8018,7 @@ function gwEntries(tier) {
     const pool = hit.length ? hit : wires;
     pool.sort((a, b) => tier === 'deep' ? size(b) - size(a) : size(a) - size(b));
     /* The two fastest providers get a second model, which has its own rate limit. */
-    pool.slice(0, rank < 2 ? 2 : 1).forEach(w => out.push({ model: prefix + w, url: `/api/providers?provider=${provider}`, wire: w, limit: 7000, plain: true }));
+    pool.slice(0, 1).forEach(w => out.push({ model: prefix + w, url: `/api/providers?provider=${provider}`, wire: w, limit: 7000, plain: true }));
   });
   return out;
 }
@@ -7947,28 +8032,50 @@ function openrouterEntries(tier) {
     .filter(m => tier === 'deep' || m.group !== 'Reasoning & thinking')
     .filter(m => tier !== 'vision' || /vl|vision|gemma|llama-4|pixtral|omni/i.test(m.id))
     .map(m => ({ model: m.id, url: OPENROUTER_ROUTE, wire: m.id, limit: 7000, params: paramsFromName(m), code: isCodingModel(m) ? 1 : 0 }));
-  rest.sort((a, b) => tier === 'deep' ? (b.params ?? 0) - (a.params ?? 0)
+  rest.sort((a, b) => (tier === 'deep' || tier === 'research') ? (b.params ?? 0) - (a.params ?? 0)
     : tier === 'code' ? (b.code - a.code) || ((a.params ?? Infinity) - (b.params ?? Infinity))
     : (a.params ?? Infinity) - (b.params ?? Infinity));
   return [...rest.slice(0, 3).map(({ params, code, ...r }) => r), { model: AUTO_MODEL.id, url: OPENROUTER_ROUTE, wire: AUTO_MODEL.id, limit: 12000 }];
 }
-/* Builds the chain at call time. Order = tier priority, nudged by how fast each model has actually been. */
+/* Builds the chain at call time. Providers are sorted strictly by the routing table for the active category.
+   Learned speed does not reorder them; it only decides how long to wait before a backup starts. */
 function autoChain() {
   const tier = autoTier;
+  const category = TIER_CATEGORY[tier] || 'general';
   const slow = tier === 'deep' ? 2 : 1;
-  const gw = gwEntries(tier);
   const groq = signedIn() && !gwHas('groq') && tier !== 'vision'
     ? [{ model: 'groq:llama-3.1-8b-instant', url: '/api/voice?action=llm', wire: 'llama-3.1-8b-instant', limit: 4500, text: true, bare: true, auth: true }] : [];
   const pollinations = [{ model: 'pollinations:openai-fast', url: '/api/news?provider=pollinations', wire: 'openai-fast', limit: 6000 }];
-  const head = tier === 'code'
-    ? [...pollinations, ...gw, ...groq, ...llm7ChainEntries(), ...openrouterEntries(tier)]
-    : tier === 'vision'
-    ? [...gw, ...pollinations, ...openrouterEntries(tier)]
-    : [...gw, ...groq, ...pollinations, ...llm7ChainEntries(), ...openrouterEntries(tier)];
-  const scored = head.map((p, i) => ({ p, score: i * 350 + (ttftMap.get(p.model) ?? 1200) }))
-    .sort((a, b) => a.score - b.score).map(x => x.p);
-  return [...scored, ...puterFallbackEntries()]
+  const head = tier === 'vision'
+    ? [...gwEntries(tier), ...pollinations, ...openrouterEntries(tier)]
+    : [...gwEntries(tier), ...groq, ...pollinations, ...llm7ChainEntries(), ...extraRouteEntries(category), ...puterFallbackEntries(), ...openrouterEntries(tier)];
+  const ranked = head
+    .map((p, i) => ({ p, i, rank: routeRank(p.model, category) }))
+    .sort((a, b) => a.rank - b.rank || a.i - b.i)
+    .map(x => x.p);
+  /* Vision chains keep Puter last, as before: it is not used for pictures in the table. */
+  const tail = tier === 'vision' ? puterFallbackEntries() : [];
+  return [...ranked, ...tail]
     .map(p => ({ ...p, limit: p.puter ? 25000 : p.model === AUTO_MODEL.id ? 12000 * slow : Math.min(p.limit, tier === 'quick' ? 4500 : 7000) * slow }));
+}
+/* Fallback order for Settings: every provider in the table for one category, with whether it can be used right now. */
+function routeStatus(key) {
+  if (key === 'puter') return puterAccount.signedIn ? 'ready' : 'needs sign-in';
+  if (key === 'local') return prefs.localBase && prefs.localModel ? 'ready' : 'needs setup';
+  return 'ready';
+}
+function renderRouteOrder() {
+  const box = $('routeOrder');
+  if (!box) return;
+  const auto = !ROUTE_CATEGORIES.includes(prefs.route);
+  const cat = auto ? 'general' : prefs.route;
+  const rows = Object.entries(PROVIDER_RANK)
+    .map(([key, row]) => ({ key, label: row.label, rank: row[cat], status: routeStatus(key) }))
+    .sort((a, b) => a.rank - b.rank);
+  box.innerHTML = `<div class="route-head">${auto ? 'Auto: each message uses its own category. Showing General' : ROUTE_LABELS[cat] + ' order'}</div>` +
+    rows.map((r) => `<div class="route-row"><span class="route-rank">${r.rank}</span><span class="route-name">${esc(r.label)}</span>` +
+      `<span class="route-status${r.status === 'ready' ? '' : ' warn'}">${esc(r.status)}</span></div>`).join('') +
+    `<div class="route-foot">Groq, Cerebras, Gemini and Mistral are used after these.</div>`;
 }
 /* Groq's text route takes plain strings only, so picture parts are dropped for those entries. */
 const textOnlyMessages = msgs => msgs.map(m => ({ role: m.role, content: Array.isArray(m.content) ? m.content.filter(x => x.type === 'text').map(x => x.text).join('\n') : m.content }));
@@ -9933,7 +10040,7 @@ document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e
   const b = e.target.closest('button[data-v]');
   if (!b) return;
   prefs[seg.dataset.seg] = b.dataset.v;
-  if (seg.dataset.seg === 'theme') applyTheme(); else applyAppearance();
+  if (seg.dataset.seg === 'theme') applyTheme(); else if (seg.dataset.seg === 'route') { syncSeg('route'); renderRouteOrder(); } else applyAppearance();
   persist();
 }));
 
@@ -9948,6 +10055,7 @@ function openSettingsAt(sectionId) {
   }, 150);
 }
 function openSettings() {
+  syncSeg('route'); renderRouteOrder();
   $('setTemp').value = prefs.temp;
   $('tempVal').textContent = Number(prefs.temp).toFixed(1);
   $('setRate').value = prefs.rate;
@@ -12493,13 +12601,308 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && voice.acti
     html:not([data-mode="cli"]) .composer .toolbar .circle { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
   }
 </style>
+<style id="kepler-final">
+  /* =====================================================================
+     FINAL LAYER. Fonts, aurora background (GUI), terminal look (CLI).
+     Redblack is left alone.
+     ===================================================================== */
+
+  /* ---------- GUI: fonts and palette ---------- */
+  html:not([data-theme="redblack"]):not([data-theme="dark"]):not([data-mode="cli"]) {
+    --font-ui: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+    --font-serif: "Fraunces", Georgia, "Times New Roman", serif;
+    --bg: #f7f8fb; --sidebar: #f1f3f8; --surface: #ffffff; --surface-2: #f3f4f8;
+    --text: #15171f; --text-2: #3a3e4c; --muted: #6b7080;
+    --border: #e3e5ec; --border-strong: #cfd3de; --hover: #eceef5;
+    --accent: #3b5bdb; --accent-rgb: 59, 91, 219; --accent-hover: #2f4ac0; --accent-soft: #eaefff;
+    --accent-2: #3b5bdb; --accent-3: #3b5bdb;
+    --grad: #3b5bdb; --grad-hover: #2f4ac0; --grad-soft: #eaefff; --sun: #3b5bdb;
+    --code-bg: #f3f4f8;
+    --shadow-sm: none; --shadow-md: none; --shadow-lg: 0 12px 32px -18px rgba(20, 24, 40, .28); --glow: none;
+    --aurora-1: 125, 211, 252; --aurora-2: 196, 181, 253; --aurora-3: 167, 243, 208;
+  }
+  html[data-theme="dark"]:not([data-theme="redblack"]):not([data-mode="cli"]) {
+    color-scheme: dark;
+    --font-ui: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+    --font-serif: "Fraunces", Georgia, "Times New Roman", serif;
+    --bg: #0c0e14; --sidebar: #0f1119; --surface: #151824; --surface-2: #1b1f2e;
+    --text: #eef0f7; --text-2: #c9cdda; --muted: #8b90a3;
+    --border: #262b3b; --border-strong: #353b50; --hover: #1d2232;
+    --accent: #8fa8ff; --accent-rgb: 143, 168, 255; --accent-hover: #adbfff; --accent-soft: #1c2440;
+    --accent-2: #8fa8ff; --accent-3: #8fa8ff;
+    --grad: #5b78f0; --grad-hover: #4a66dc; --grad-soft: #1c2440; --sun: #8fa8ff;
+    --code-bg: #0f1220;
+    --shadow-sm: none; --shadow-md: none; --shadow-lg: none; --glow: none;
+    --aurora-1: 56, 189, 248; --aurora-2: 139, 92, 246; --aurora-3: 45, 212, 191;
+  }
+
+  /* ---------- GUI: type roles. Fraunces for headings, Jakarta for everything you read ---------- */
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .md p,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .md li,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .md td,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .md th,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .md blockquote,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .msg.assistant .body,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .msg.assistant .text,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .home-hero p,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .file-card,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .file-card *,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) summary,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .voice-live {
+    font-family: var(--font-ui) !important; font-style: normal;
+  }
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .md h1,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .md h2,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .md h3,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .md h4,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .convo-title,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .wordmark,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .empty h1,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .home h1 {
+    font-family: var(--font-serif) !important;
+  }
+
+  /* ---------- Code: keep line breaks (some themes set white-space: normal on .code) ---------- */
+  html:not([data-theme="redblack"]) .code pre,
+  html:not([data-theme="redblack"]) .code pre code,
+  html:not([data-theme="redblack"]) .cli-code,
+  html:not([data-theme="redblack"]) .cli-code code { white-space: pre !important; }
+
+  /* ---------- Thinking: the Kepler logo turns and breathes while Kepler works ---------- */
+  html:not([data-mode="cli"]) .kthink-mark { display: inline-grid; place-items: center; width: 26px; height: 26px; margin-top: 1px; flex-shrink: 0; }
+  html:not([data-mode="cli"]) .kthink-mark img {
+    width: 100%; height: 100%; object-fit: contain; display: block;
+    animation: kmark-turn 2.8s cubic-bezier(.45, .05, .55, .95) infinite, kmark-glow 2.8s ease-in-out infinite;
+  }
+  @keyframes kmark-turn {
+    0%   { transform: rotate(0deg) scale(1); }
+    50%  { transform: rotate(180deg) scale(.84); }
+    100% { transform: rotate(360deg) scale(1); }
+  }
+  @keyframes kmark-glow {
+    0%, 100% { filter: drop-shadow(0 0 2px rgba(var(--accent-rgb), .25)); }
+    50%      { filter: drop-shadow(0 0 9px rgba(var(--accent-rgb), .85)); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html:not([data-mode="cli"]) .kthink-mark img { animation: none; }
+  }
+
+  /* ---------- GUI: aurora borealis. Vertical curtains of light that ripple, sway and brighten ---------- */
+  html:not([data-theme="redblack"]):not([data-theme="dark"]):not([data-mode="cli"]) {
+    --ar-green: 110, 231, 183; --ar-cyan: 125, 211, 252; --ar-violet: 196, 181, 253; --ar-sky: 226, 240, 255;
+  }
+  html[data-theme="dark"]:not([data-theme="redblack"]):not([data-mode="cli"]) {
+    --ar-green: 74, 222, 128; --ar-cyan: 34, 211, 238; --ar-violet: 139, 92, 246; --ar-sky: 30, 58, 110;
+  }
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) body {
+    background: var(--bg) !important; background-image: none !important; animation: none !important;
+  }
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .app { position: relative; z-index: 1; }
+  /* The blur sits on the whole layer, after the rays are cut, so their edges come out soft */
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .aurora {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+    filter: blur(12px) saturate(1.25); transform: translateZ(0);
+  }
+  @media (max-width: 760px) {
+    html:not([data-theme="redblack"]):not([data-mode="cli"]) .aurora { filter: blur(9px) saturate(1.25); }
+  }
+  /* A faint glow where the aurora forms, along the top of the sky */
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .aurora::before {
+    content: ""; position: absolute; left: -5%; right: -5%; top: -20%; height: 70%;
+    background: radial-gradient(ellipse 60% 70% at 50% 0%, rgba(var(--ar-sky), .45), transparent 75%);
+    filter: blur(20px);
+  }
+  /* Each curtain: a tall band that fades at both ends, cut into rays by a repeating mask */
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .aurora i {
+    position: absolute; top: -24vh; height: 150vh; width: 30vw;
+    /* Violet crown at the top, cyan body, green base where the light is brightest */
+    background: linear-gradient(180deg,
+      rgba(var(--cc), 0) 0%, rgba(var(--cc), .5) 14%, rgba(var(--cb), .5) 36%,
+      rgba(var(--ca), .7) 62%, rgba(var(--ca), .55) 80%, rgba(var(--ca), 0) 100%);
+    -webkit-mask-image: repeating-linear-gradient(100deg, rgba(0,0,0,0) 0%, rgba(0,0,0,.35) 7%, #000 13%, #000 17%, rgba(0,0,0,.35) 24%, rgba(0,0,0,0) 34%);
+            mask-image: repeating-linear-gradient(100deg, rgba(0,0,0,0) 0%, rgba(0,0,0,.35) 7%, #000 13%, #000 17%, rgba(0,0,0,.35) 24%, rgba(0,0,0,0) 34%);
+    -webkit-mask-size: 300% 100%; mask-size: 300% 100%;
+    transform-origin: 50% 0%; will-change: transform, opacity;
+    animation: kar-sway var(--sway, 24s) ease-in-out infinite alternate,
+               kar-ripple var(--ripple, 13s) linear infinite,
+               kar-glow var(--glow, 6s) ease-in-out infinite;
+  }
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .aurora .c1 { left: 4vw;  --ca: var(--ar-green); --cb: var(--ar-cyan);   --cc: var(--ar-violet); --sway: 26s; --ripple: 14s; --glow: 7s; }
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .aurora .c2 { left: 26vw; --ca: var(--ar-cyan);  --cb: var(--ar-green);  --cc: var(--ar-cyan);   --sway: 31s; --ripple: 11s; --glow: 5s; width: 24vw; }
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .aurora .c3 { left: 50vw; --ca: var(--ar-violet); --cb: var(--ar-cyan);   --cc: var(--ar-green);  --sway: 22s; --ripple: 16s; --glow: 8s; }
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .aurora .c4 { left: 72vw; --ca: var(--ar-green); --cb: var(--ar-violet); --cc: var(--ar-cyan);   --sway: 29s; --ripple: 12s; --glow: 6.5s; width: 26vw; }
+  /* Light sky: curtains are lighter and sit on top, not screened */
+  html:not([data-theme="redblack"]):not([data-theme="dark"]):not([data-mode="cli"]) .aurora i { opacity: .55; }
+  html[data-theme="dark"]:not([data-theme="redblack"]):not([data-mode="cli"]) .aurora i { mix-blend-mode: screen; opacity: .8; }
+
+  @keyframes kar-sway {
+    from { transform: translate3d(0, 0, 0) skewX(-6deg) scaleX(1); }
+    to   { transform: translate3d(5vw, -2vh, 0) skewX(5deg) scaleX(1.12); }
+  }
+  @keyframes kar-ripple {
+    from { -webkit-mask-position: 0% 0;  mask-position: 0% 0; }
+    to   { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
+  }
+  @keyframes kar-glow {
+    0%, 100% { opacity: .45; }
+    50%      { opacity: 1; }
+  }
+  @media (max-width: 760px) {
+    html:not([data-theme="redblack"]):not([data-mode="cli"]) .aurora .c2 { width: 40vw; }
+    html:not([data-theme="redblack"]):not([data-mode="cli"]) .aurora .c4 { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html:not([data-theme="redblack"]):not([data-mode="cli"]) .aurora i { animation: none !important; }
+  }
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) body::after {
+    content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: .06; mix-blend-mode: soft-light;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+    background-size: 180px 180px;
+  }
+  html[data-mode="cli"] .aurora, html[data-theme="redblack"] .aurora { display: none; }
+  /* Let the aurora reach the chat panel and the desktop chrome. Phones keep a solid drawer. */
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .topbar,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .main,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .chat,
+  html:not([data-theme="redblack"]):not([data-mode="cli"]) .chat-wrap { background: transparent !important; }
+  @media (min-width: 761px) {
+    html:not([data-theme="redblack"]):not([data-mode="cli"]) .sidebar { background: transparent !important; }
+  }
+
+  /* ---------- Routing: fallback order in Settings ---------- */
+  .route-order { margin: 10px 0 6px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
+  .route-head { font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); padding: 10px 14px; border-bottom: 1px solid var(--border); font-weight: 600; }
+  .route-row { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .route-rank { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .route-status { font-size: 11.5px; color: var(--muted); }
+  .route-status.warn { color: #d9a441; }
+  .route-foot { font-size: 11.5px; color: var(--muted); padding: 9px 14px; }
+  html[data-mode="cli"] .route-order { border-radius: 3px; background: none; }
+
+  /* ---------- Both modes: no glow, gradient or blur ---------- */
+  html:not([data-theme="redblack"]) *,
+  html:not([data-theme="redblack"]) *::before,
+  html:not([data-theme="redblack"]) *::after {
+    backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+    box-shadow: none !important; text-shadow: none !important;
+  }
+  html:not([data-theme="redblack"]) .slider::before { box-shadow: 0 1px 2px rgba(0, 0, 0, .2) !important; }
+  html:not([data-theme="redblack"]) .home-hero::before,
+  html:not([data-theme="redblack"]) .home-hero::after,
+  html:not([data-theme="redblack"]) .home-hero p::before,
+  html:not([data-theme="redblack"]) .home-hero p::after,
+  html:not([data-theme="redblack"]) .main-footer::before,
+  html:not([data-theme="redblack"]) .main-footer::after { display: none !important; }
+  html:not([data-theme="redblack"]) .new-btn,
+  html:not([data-theme="redblack"]) .new-btn:hover {
+    background: var(--surface) !important; border: 1px solid var(--border) !important;
+  }
+  html:not([data-theme="redblack"]) .new-btn:hover { background: var(--hover) !important; }
+  html:not([data-theme="redblack"]) .composer:focus-within { border-color: var(--border-strong); }
+  html:not([data-theme="redblack"]) .circle.send,
+  html:not([data-theme="redblack"]) .circle.send:hover { background: var(--accent); color: #fff; }
+  html:not([data-theme="redblack"]) .circle.send:disabled { background: var(--surface-2); color: var(--muted); }
+  html:not([data-theme="redblack"]) .switch input:checked + .slider { background: var(--accent); }
+  html:not([data-theme="redblack"]) .sidebar { margin: 0 !important; height: 100% !important; max-height: 100% !important; border-radius: 0 !important; border-top: 0 !important; border-bottom: 0 !important; }
+
+  /* ---------- CLI: a real terminal ---------- */
+  html[data-mode="cli"] {
+    color-scheme: dark;
+    --font-ui: var(--font-mono); --font-serif: var(--font-mono);
+    --bg: #0a0c0b; --sidebar: #0a0c0b; --surface: #0f1311; --surface-2: #131a16;
+    --text: #d4e6dc; --text-2: #a7bfb2; --muted: #5f7267;
+    --border: #1a2420; --border-strong: #2b3832; --hover: #131b17;
+    --accent: #7ee787; --accent-rgb: 126, 231, 135; --accent-hover: #a5f5ab; --accent-soft: #10231a;
+    --accent-2: #79c0ff; --accent-3: #e3b341;
+    --grad: #2ea043; --grad-hover: #3fb950; --grad-soft: #10231a; --sun: #7ee787;
+    --code-bg: #080a09; --danger: #ff7b72;
+    --syn-kw: #79c0ff; --syn-str: #a5f5ab; --syn-num: #e3b341; --syn-title: #d2a8ff;
+    --syn-type: #7ee6e6; --syn-attr: #ffa657; --syn-str-rgb: 165, 245, 171;
+    --radius: 3px; --radius-lg: 3px; --radius-xl: 3px; --pill: 3px;
+    --fs: 13.5px;
+    background: var(--bg);
+  }
+  html[data-mode="cli"] body {
+    background: var(--bg) !important; background-image: none !important; animation: none !important;
+    font-family: var(--font-mono); font-size: 13.5px; line-height: 1.6; letter-spacing: 0;
+    font-feature-settings: normal;
+  }
+  html[data-mode="cli"] .md, html[data-mode="cli"] .md p, html[data-mode="cli"] .md li { font-family: var(--font-mono); }
+
+  /* Header line: a quiet title, a visible way out */
+  html[data-mode="cli"] .empty { margin: 14px 0 22px; }
+  html[data-mode="cli"] .empty h1 { font-family: var(--font-mono); font-size: 13.5px; font-weight: 400; color: var(--text-2); margin: 0; line-height: 1.5; }
+  html[data-mode="cli"] .empty h1::before {
+    content: "kepler cli v1.0  \2022  type :help for commands\A";
+    white-space: pre; display: block; color: var(--accent); font-size: 13px; margin-bottom: 4px;
+  }
+  html[data-mode="cli"] .gui-exit {
+    font-family: var(--font-mono); font-size: 11.5px; letter-spacing: .02em;
+    color: var(--muted); background: none; border: 1px solid var(--border-strong); border-radius: 3px; padding: 3px 8px;
+  }
+  html[data-mode="cli"] .gui-exit:hover { color: var(--accent); border-color: var(--accent); }
+
+  /* Transcript: prompts, quiet separators, no boxes */
+  html[data-mode="cli"] .col { padding: 6px 0 10px; }
+  html[data-mode="cli"] .msg { margin: 0 0 6px; }
+  html[data-mode="cli"] .msg + .msg { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+  html[data-mode="cli"] .msg.user .bubble { color: var(--text); font-weight: 500; }
+  html[data-mode="cli"] .msg.user .bubble::before { content: "$ "; color: var(--accent); font-weight: 700; }
+  html[data-mode="cli"] .msg.assistant .body { color: var(--text-2); }
+  html[data-mode="cli"] .msg.assistant .body::before { content: "kepler \203A "; color: var(--accent-2); font-weight: 700; }
+  html[data-mode="cli"] .tlabel, html[data-mode="cli"] .label { color: var(--muted); font-size: 11.5px; letter-spacing: .03em; }
+
+  /* Code: a single gutter line, a header that reads like a file listing */
+  html[data-mode="cli"] .cli-file { margin: 10px 0 14px; }
+  html[data-mode="cli"] .cli-file-head { color: var(--accent-3); font-size: 12px; margin-bottom: 6px; }
+  html[data-mode="cli"] .cli-code, html[data-mode="cli"] .code pre {
+    border-left: 1px solid var(--border-strong); padding: 2px 0 2px 14px; font-size: 12.5px; line-height: 1.65;
+  }
+  html[data-mode="cli"] .md h1, html[data-mode="cli"] .md h2, html[data-mode="cli"] .md h3, html[data-mode="cli"] .md h4 {
+    font-family: var(--font-mono); font-size: 1em; color: var(--accent); font-weight: 700;
+  }
+  html[data-mode="cli"] .md h1::before, html[data-mode="cli"] .md h2::before { content: "# "; color: var(--muted); }
+  html[data-mode="cli"] .md blockquote { border-left: 1px solid var(--border-strong); color: var(--muted); }
+  html[data-mode="cli"] .md a { color: var(--accent-2); }
+  html[data-mode="cli"] .cli-echo { color: var(--text-2); margin: 12px 0 14px; }
+  html[data-mode="cli"] .cli-echo-title { color: var(--accent); }
+
+  /* Input: one prompt line with a blinking block cursor */
+  html[data-mode="cli"] .composer-wrap { padding: 8px 24px 16px; border-top: 1px solid var(--border); }
+  html[data-mode="cli"] .composer { align-items: center; }
+  html[data-mode="cli"] .composer::before {
+    content: "kepler:~$"; color: var(--accent); font-weight: 700; font-size: 13.5px; line-height: 1.6; padding-top: 0;
+    margin-right: 8px;
+  }
+  html[data-mode="cli"] .composer textarea { color: var(--text); caret-color: var(--accent); font-family: var(--font-mono); font-size: 13.5px; line-height: 1.6; }
+  html[data-mode="cli"] .composer textarea::placeholder { color: var(--muted); }
+  html[data-mode="cli"] .disclaimer, html[data-mode="cli"] .main-footer { color: var(--muted); font-size: 11px; }
+  html[data-mode="cli"] .slash-item .cmd { color: var(--accent); }
+  html[data-mode="cli"] .toast { color: var(--accent); font-family: var(--font-mono); }
+
+  html[data-mode="cli"] .chat { padding-top: 4px; }
+  html[data-mode="cli"] .empty { margin-top: 6px; }
+  /* CLI status line in place of the hidden title bar */
+  html[data-mode="cli"] .topbar { display: flex !important; background: none; border: 0; min-height: 0; height: auto; padding: 14px 24px 6px; }
+  html[data-mode="cli"] .top-actions { display: none !important; }
+  html[data-mode="cli"] .convo-title { font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-weight: 400; }
+  html[data-mode="cli"] .convo-title::before { content: "kepler ~/ "; color: var(--accent); }
+
+  /* Composer: prompt sits on the same baseline as the typed text */
+  html[data-mode="cli"] .composer { align-items: flex-start; }
+  html[data-mode="cli"] .composer::before { padding-top: 2px; }
+
+  /* Code: no card, just the gutter */
+  html[data-mode="cli"] .code { background: none; border: 0; box-shadow: none; border-radius: 0; }
+  html[data-mode="cli"] .code-head { display: none; }
+</style>
 <script id="kepler-mobile-input">
   (() => {
     const box = document.getElementById('input');
     if (!box) return;
     const full = box.placeholder;
     const small = window.matchMedia('(max-width: 760px)');
-    const apply = () => { box.placeholder = small.matches ? 'Message Kepler' : full; };
+    const apply = () => { box.placeholder = small.matches ? 'Ask anything' : full; };
     small.addEventListener('change', apply);
     apply();
   })();
