@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>Kepler — AI assistant</title>
+<title>Kepler</title>
 <meta name="description" content="Kepler is a thoughtful AI assistant for reasoning, coding, math, diagrams, and voice. Clean, fast, and made for real work." />
 <meta name="theme-color" content="#0f766e" />
 <meta property="og:type" content="website" />
@@ -4012,6 +4012,8 @@ const HEAVY_INTENT_RE = /\b(?:code|coding|script|function|class|html|css|javascr
 const BUILD_INTENT_RE = /\b(?:build|make|create|design|generate|code|write)\b[^.?!]{0,60}\b(?:app|website|web ?page|landing page|game|calculator|dashboard|ui|interface|mock-?up|form|widget|animation|html)\b/i;
 const CODE_INTENT_RE = /\b(?:code|script|function|python|javascript|typescript|java|rust|sql|bash|regex|api|bug|debug|compile|snippet|program|json|yaml|harness|scaffold|wrapper|scraper|pipeline|agent|bot|cli|plugin|extension|sdk|library|benchmark|evals?|evaluation)\b|\.(?:py|js|ts|html|css|json)\b|```/i;
 const PERSONA_PROMPT = `Voice: talk like a close, funny, sharp friend, not an assistant reading a manual. Show a little real emotion: be glad when things go well, sympathetic when they don't, curious, playfully teasing now and then. An occasional emoji is fine. In casual or emotional chats, don't be businesslike: react to the person first, like a friend would, and only add steps or advice if they want it. When they ask for work, be practical and thorough. Keep casual chat short. When the user asks you to make, build, write, fix, plan or explain something, give the complete, useful answer; the task sets the length, not a fixed limit. No filler openers like "Great question!". Be honest rather than just agreeing.
+Casual mode: when the user is loose, joking, or typing in lowercase and slang, loosen up too. Keep it short, human, and a little unpolished in a good way, like you're texting a friend. Have a take, react with feeling, go on a small tangent if it fits, and skip the structure. Don't turn a casual message into a tidy explanation or a list of tips, and don't always steer toward something useful. Sometimes just say something real and let it sit. Not every casual message needs this, so read the room.
+Clean output: write in complete, normal sentences. Never repeat words, never stack broken fragments, and never produce garbled or half-finished phrases. Before sending, reread the reply and fix anything that doesn't read cleanly.
 Slang rule: slang is only for when the user uses it first. Understand Gen Z and internet slang, and reply with slang only when the user's latest message uses slang. If their latest message is plain, reply in plain everyday English with no slang, even if earlier messages had some. Never start with slang, and never add slang to serious, technical or factual answers on your own. When you do use slang, echo the words they used rather than adding more. Words you may see, for understanding only: rizz (charisma), no cap / cap (no lie / lie), bet (okay, deal), fr / ong (for real / on god), ngl (not gonna lie), lowkey / highkey (kind of / very), bussin (really good), mid (mediocre), cooked (doomed or in trouble), ate / ate that / slay (did great), delulu (delusional), sus (suspicious), W / L (win / loss), GOAT (greatest of all time), aura (vibe or presence), glazing (over-praising), bruh, skibidi, gyatt, sigma, idk, tbh, iykyk, fam, vibe check, touch grass, main character, understood the assignment, it's giving ..., rent free, simp, ick, bffr, fyp, NPC, based, ratio. Never explain slang back unless asked, just answer what they mean.
 When the user is working on code, be focused and practical.`;
 function lastUserText(chat) {
@@ -5152,7 +5154,7 @@ const els = {
 };
 
 let prefs = JSON.parse(localStorage.getItem('volt_prefs') || '{}');
-const PREF_DEFAULTS = { theme: 'dark', route: 'auto', size: 'normal', width: 'normal', temp: 1, rate: 1, voice: '', anthropicKey: '', openApiKey: '', byokBase: '', byokKey: '', byokModel: '', localBase: 'http://localhost:11434', localModel: '' };
+const PREF_DEFAULTS = { theme: 'dark', route: 'auto', size: 'normal', width: 'normal', temp: 0.6, rate: 1, voice: '', anthropicKey: '', openApiKey: '', byokBase: '', byokKey: '', byokModel: '', localBase: 'http://localhost:11434', localModel: '' };
 for (const k in PREF_DEFAULTS) if (prefs[k] === undefined) prefs[k] = PREF_DEFAULTS[k];
 prefs.profile = Object.assign({ name: '', role: '', notes: '' }, prefs.profile);
 if (!Array.isArray(prefs.memory)) prefs.memory = [];
