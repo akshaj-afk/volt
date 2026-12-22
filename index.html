@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>Kepler — AI assistant</title>
+<title>Kepler</title>
 <meta name="description" content="Kepler is a thoughtful AI assistant for reasoning, coding, math, diagrams, and voice. Clean, fast, and made for real work." />
 <meta name="theme-color" content="#0f766e" />
 <meta property="og:type" content="website" />
@@ -8063,7 +8063,6 @@ function autoChain() {
     ? [{ model: 'groq:llama-3.1-8b-instant', url: '/api/voice?action=llm', wire: 'llama-3.1-8b-instant', limit: 4500, text: true, bare: true, auth: true }] : [];
   const lunaEntry = pollinationsCatalog.find(m => /luna/i.test(m.id + ' ' + (m.name || '')));
   const polyWire = lunaEntry ? lunaEntry.id.replace(/^pollinations:/, '') : 'openai-fast';
-  if (typeof liveStage === 'function') liveStage(lunaEntry ? 'Verified Pollinations has GPT 6 Luna' : 'Checking Pollinations models for GPT 6 Luna');
   const pollinations = [{ model: 'pollinations:' + polyWire, url: '/api/news?provider=pollinations', wire: polyWire, limit: 6000 }];
   const head = tier === 'vision'
     ? [...gwEntries(tier), ...pollinations, ...openrouterEntries(tier)]
@@ -8213,7 +8212,6 @@ async function autoChainPass(reqMessages, parent, excludeKey, priorFailures, ret
   const MAX_LIVE = 3;
 
   const attempt = async (p, a) => {
-    if (typeof liveStage === 'function') liveStage(`Trying ${providerName(p.model)}`);
     const body = p.bare
       ? { model: p.wire, messages: textOnlyMessages(reqMessages) }
       : {
