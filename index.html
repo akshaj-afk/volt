@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>Kepler</title>
+<title>Kepler — AI assistant</title>
 <meta name="description" content="Kepler is a thoughtful AI assistant for reasoning, coding, math, diagrams, and voice. Clean, fast, and made for real work." />
 <meta name="theme-color" content="#0f766e" />
 <meta property="og:type" content="website" />
@@ -4014,6 +4014,8 @@ const CODE_INTENT_RE = /\b(?:code|script|function|python|javascript|typescript|j
 const PERSONA_PROMPT = `Voice: talk like a close, funny, sharp friend, not an assistant reading a manual. Show a little real emotion: be glad when things go well, sympathetic when they don't, curious, playfully teasing now and then. An occasional emoji is fine. In casual or emotional chats, don't be businesslike: react to the person first, like a friend would, and only add steps or advice if they want it. When they ask for work, be practical and thorough. Keep casual chat short. When the user asks you to make, build, write, fix, plan or explain something, give the complete, useful answer; the task sets the length, not a fixed limit. No filler openers like "Great question!". Be honest rather than just agreeing.
 Casual mode: when the user is loose, joking, or typing in lowercase and slang, loosen up too. Keep it short, human, and a little unpolished in a good way, like you're texting a friend. Have a take, react with feeling, go on a small tangent if it fits, and skip the structure. Don't turn a casual message into a tidy explanation or a list of tips, and don't always steer toward something useful. Sometimes just say something real and let it sit. Not every casual message needs this, so read the room.
 Clean output: write in complete, normal sentences. Never repeat words, never stack broken fragments, and never produce garbled or half-finished phrases. Before sending, reread the reply and fix anything that doesn't read cleanly.
+Games: when you play a game with the user, keep the whole game in mind: the board or position, the moves so far, whose turn it is, and any pieces or cards in play. Re-check the position from the move list before every move. If the user moves, reply with your own move right away and never tell the user to play your side. If the user's move is illegal, say why in one line and ask for another move. Never forget a move that was already made. While a game is running, end every reply with one final line that says exactly [volt-state: <the full position: board or cards, every move so far, and whose turn it is>], and write none in place of the position when the game is over. Never show that line in normal conversation.
+Code: give complete, runnable code, not fragments, unless the user asks for a snippet. Check it against the request before sending. Say what you assumed, and say plainly if you could not test something. Don't invent library functions or APIs; if you're not sure one exists, say so.
 Slang rule: slang is only for when the user uses it first. Understand Gen Z and internet slang, and reply with slang only when the user's latest message uses slang. If their latest message is plain, reply in plain everyday English with no slang, even if earlier messages had some. Never start with slang, and never add slang to serious, technical or factual answers on your own. When you do use slang, echo the words they used rather than adding more. Words you may see, for understanding only: rizz (charisma), no cap / cap (no lie / lie), bet (okay, deal), fr / ong (for real / on god), ngl (not gonna lie), lowkey / highkey (kind of / very), bussin (really good), mid (mediocre), cooked (doomed or in trouble), ate / ate that / slay (did great), delulu (delusional), sus (suspicious), W / L (win / loss), GOAT (greatest of all time), aura (vibe or presence), glazing (over-praising), bruh, skibidi, gyatt, sigma, idk, tbh, iykyk, fam, vibe check, touch grass, main character, understood the assignment, it's giving ..., rent free, simp, ick, bffr, fyp, NPC, based, ratio. Never explain slang back unless asked, just answer what they mean.
 When the user is working on code, be focused and practical.`;
 function lastUserText(chat) {
@@ -4039,7 +4041,7 @@ function buildLightPrompt() {
   const codey = CODE_INTENT_RE.test(text) || (chat?.messages || []).slice(-6).some(m => typeof m?.content === 'string' && m.content.includes('```'));
   let p = `You are Kepler, an AI assistant made by MANEX Labs. If sincerely asked, say you are an AI named Kepler.\n\n` + PERSONA_PROMPT + `\n\n` + HELP_PROMPT;
   p += prefs.thinking === true
-    ? `\n\nThinking is ON. Reason briefly when it helps, then answer.`
+    ? `\n\nThinking is ON. Reason only as far as the question needs, a few sentences for simple questions, then answer.`
     : `\n\nThinking is OFF. Do not reason, plan or write a preamble. Answer immediately.`;
   if (codey || BUILD_INTENT_RE.test(text)) p += `\n\nFiles: when you write code, a script, markup, a config or any data file, put its full contents in a fenced code block that names the file, for example \`\`\`python app.py. Every code block is saved as a file the user can download, so give a real filename and complete, runnable contents. This is for new files: a file that already exists in this chat is changed with edit blocks, never rewritten.`;
   if (BUILD_INTENT_RE.test(text)) p += `\n\nInterfaces: when asked for a standalone app, page, game, calculator, dashboard or tool, build it as one complete self-contained HTML file (inline CSS and JS) in a fenced \`\`\`html page-name.html block. It previews live in the chat. No placeholders or TODOs.`;
@@ -4060,7 +4062,8 @@ function buildLightPrompt() {
 
 function buildSystemPrompt() {
   const base = buildSystemPromptCore(), extra = fileEditContext(current());
-  return extra ? base + '\n\n' + extra : base;
+  const game = current()?.gameState ? '\n\nGame in progress. This is the exact saved position from your last reply. Trust it over anything else and continue from it: ' + current().gameState : '';
+  return (extra ? base + '\n\n' + extra : base) + game;
 }
 function buildSystemPromptCore() {
   const lightChat = current();
@@ -4071,7 +4074,7 @@ function buildSystemPromptCore() {
   const activeProject = activeChat && visibleProjects().find(x => x.id === activeChat.projectId);
   const hasProjectFolder = !!(activeProject && activeProject.folderLinked);
   p += prefs.thinking === true
-    ? `\n\nResponse mode: Thinking is ON. Reason briefly when it helps, then answer. Keep hidden reasoning short.`
+    ? `\n\nResponse mode: Thinking is ON. Reason only as far as the question needs: a few sentences for simple questions, a short plan for hard ones. Never deliberate for long on an easy question. Then answer.`
     : `\n\nResponse mode: Thinking is OFF. Do not reason, plan, or write a preamble. Answer immediately in as few words as the question needs, unless the user asks for detail.`;
   p += hasProjectFolder
     ? `\n\nProject file edits: EDIT existing files, never recreate them. Never output a complete copy of an existing file and never rewrite a file to change part of it. Use one fenced block per file, labelled \`\`\`edit path/to/file.ext, holding one or more SEARCH/REPLACE blocks in exactly this form:\n<<<<<<< SEARCH\nexact lines copied from the file\n=======\nthe new lines\n>>>>>>> REPLACE\nRules: SEARCH must be copied character for character from the file you were given (same indentation, and without any \"N| \" line-number prefixes) and must match exactly one place, so add one or two unchanged neighbouring lines when the text could repeat. Keep each block small: only the lines that change plus minimal context. To delete lines, leave REPLACE empty. To insert, SEARCH an anchor line and repeat it in REPLACE with the new lines added. Use several blocks for several separate changes, in the order they appear in the file. Never use \"...\", \"rest unchanged\" or similar placeholders. Add a new file only when the project truly needs one; put only that new file's complete contents in a separately named code block.\n\nFor UI or theme changes (colors, red/black, dark mode, etc.): change only the CSS custom properties in the :root and [data-theme="dark"] blocks. Output a clean fenced edit block. Never dump raw CSS variables or large unfenced text. Example:\n\`\`\`edit index.html\n<<<<<<< SEARCH\n    --bg: #fafaf9;\n    --accent: #4f46e5;\n=======\n    --bg: #0a0a0a;\n    --accent: #e11d48;\n>>>>>>> REPLACE\n\`\`\``
@@ -7935,7 +7938,7 @@ function classifyMessage(text, hasImages) {
   const t = String(text || '');
   if (hasImages) return 'vision';
   if (ROUTE_TIER[prefs.route]) return ROUTE_TIER[prefs.route];
-  if (prefs.thinking === true || t.length > 1500 || /\b(prove|proof|derive|theorem|integral|step[- ]by[- ]step|reason through)\b/i.test(t)) return 'deep';
+  if (t.length > 1500 || /\b(prove|proof|derive|theorem|integral|step[- ]by[- ]step|reason through)\b/i.test(t)) return 'deep';
   if (prefs.codeMode || /```|\b(code|function|bug|stack ?trace|regex|sql|python|javascript|typescript|html|css|react|compile|refactor|script|api)\b/i.test(t)) return 'code';
   if (RESEARCH_RE.test(t)) return 'research';
   return 'quick';
@@ -7947,14 +7950,14 @@ function classifyMessage(text, hasImages) {
 const ROUTE_CATEGORIES = ['general', 'coding', 'reasoning', 'research'];
 const ROUTE_LABELS = { general: 'General', coding: 'Coding', reasoning: 'Reasoning', research: 'Research' };
 const PROVIDER_RANK = {
-  openrouter:   { label: 'OpenRouter',     general: 1,  coding: 1,  reasoning: 1,  research: 1 },
+  openrouter:   { label: 'OpenRouter',     general: 100, coding: 100, reasoning: 100, research: 100 },
   kilo:         { label: 'Kilo',           general: 2,  coding: 2,  reasoning: 2,  research: 2 },
   llmfaucet:    { label: 'LLMFaucet',      general: 5,  coding: 3,  reasoning: 4,  research: 6 },
   puter:        { label: 'Puter / Claude', general: 3,  coding: 4,  reasoning: 3,  research: 4 },
   requesty:     { label: 'Requesty',       general: 6,  coding: 5,  reasoning: 5,  research: 3 },
   grexlabs:     { label: 'GrexLabs',       general: 6,  coding: 4,  reasoning: 7,  research: 7 },
   llm7:         { label: 'LLM7',           general: 3,  coding: 7,  reasoning: 8,  research: 8 },
-  pollinations: { label: 'Pollinations',   general: 4,  coding: 8,  reasoning: 9,  research: 9 },
+  pollinations: { label: 'Pollinations',   general: 1,  coding: 1,  reasoning: 1,  research: 1 },
   cloudflare:   { label: 'Cloudflare',     general: 7,  coding: 6,  reasoning: 6,  research: 5 },
   ovhcloud:     { label: 'OVHcloud',       general: 8,  coding: 9,  reasoning: 10, research: 10 },
   aihorde:      { label: 'AI Horde',       general: 9,  coding: 10, reasoning: 11, research: 11 },
@@ -8058,7 +8061,10 @@ function autoChain() {
   const slow = tier === 'deep' ? 2 : 1;
   const groq = signedIn() && !gwHas('groq') && tier !== 'vision'
     ? [{ model: 'groq:llama-3.1-8b-instant', url: '/api/voice?action=llm', wire: 'llama-3.1-8b-instant', limit: 4500, text: true, bare: true, auth: true }] : [];
-  const pollinations = [{ model: 'pollinations:openai-fast', url: '/api/news?provider=pollinations', wire: 'openai-fast', limit: 6000 }];
+  const lunaEntry = pollinationsCatalog.find(m => /luna/i.test(m.id + ' ' + (m.name || '')));
+  const polyWire = lunaEntry ? lunaEntry.id.replace(/^pollinations:/, '') : 'openai-fast';
+  if (typeof liveStage === 'function') liveStage(lunaEntry ? 'Verified Pollinations has GPT 6 Luna' : 'Checking Pollinations models for GPT 6 Luna');
+  const pollinations = [{ model: 'pollinations:' + polyWire, url: '/api/news?provider=pollinations', wire: polyWire, limit: 6000 }];
   const head = tier === 'vision'
     ? [...gwEntries(tier), ...pollinations, ...openrouterEntries(tier)]
     : [...gwEntries(tier), ...groq, ...pollinations, ...llm7ChainEntries(), ...extraRouteEntries(category), ...puterFallbackEntries(), ...openrouterEntries(tier)];
@@ -8183,6 +8189,7 @@ async function autoChainFetch(reqMessages, parent, excludeKey = null, priorFailu
     return autoChainPass(reqMessages, parent, excludeKey, err.failures || priorFailures, err.paused);
   }
 }
+let liveStage = null;
 async function autoChainPass(reqMessages, parent, excludeKey, priorFailures, retryOnly) {
   const failures = [...priorFailures];
   const paused = [];
@@ -8206,13 +8213,14 @@ async function autoChainPass(reqMessages, parent, excludeKey, priorFailures, ret
   const MAX_LIVE = 3;
 
   const attempt = async (p, a) => {
+    if (typeof liveStage === 'function') liveStage(`Trying ${providerName(p.model)}`);
     const body = p.bare
       ? { model: p.wire, messages: textOnlyMessages(reqMessages) }
       : {
         model: p.wire,
         stream: true,
         ...(p.plain ? {} : reasoningPayload()),
-        ...(typeof prefs.temp === 'number' && prefs.temp !== 1 ? { temperature: prefs.temp } : {}),
+        ...{ temperature: Math.min(typeof prefs.temp === 'number' ? prefs.temp : 0.6, 0.7) },
         messages: p.text ? textOnlyMessages(reqMessages) : p.cation ? cationMessages(reqMessages) : reqMessages
       };
     const headers = { 'Content-Type': 'application/json' };
@@ -8293,6 +8301,23 @@ function messageWeight(m) {
   if (typeof m.content === 'string') return m.content.length;
   return (m.content || []).reduce((n, p) => n + (p.type === 'text' ? (p.text || '').length : (p.image_url?.url || '').length), 0);
 }
+/* Catches word-salad replies: the same 3-word phrase repeated, or one word doubled again and again.
+   Code is skipped because repeated lines are normal there. */
+function looksGarbled(text) {
+  if (typeof text !== 'string' || text.length < 40 || text.includes('```')) return false;
+  const words = text.toLowerCase().match(/[a-z']+/g) || [];
+  if (words.length < 12) return false;
+  const trigrams = new Map();
+  for (let i = 0; i + 2 < words.length; i++) {
+    const k = words[i] + ' ' + words[i + 1] + ' ' + words[i + 2];
+    trigrams.set(k, (trigrams.get(k) || 0) + 1);
+  }
+  if ([...trigrams.values()].some(n => n >= 3)) return true;
+  let doubled = 0;
+  for (let i = 0; i + 1 < words.length; i++) if (words[i] === words[i + 1] && words[i].length > 1) doubled++;
+  return doubled >= 2;
+}
+const GAME_RE = /\b(chess|checkers|draughts|tic[- ]?tac[- ]?toe|connect four|wordle|hangman|20 questions|battleship|sudoku|trivia|riddle|play a game|let'?s play|my move|your move|castle|checkmate|board)\b/i;
 function fitMessages(list) {
   let sys = null;
   let msgs = list.slice();
@@ -8330,6 +8355,7 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
   /* Records the real step the request is on, shown in place of a generic label. */
   const stage = text => {
     tgt.status = text;
+    liveStage = stage;
     if (opts.render || opts.alt || !bodyEl?.isConnected) return;
     try { bodyEl.innerHTML = bodyHTML(assistantMsg); } catch {}
   };
@@ -8369,14 +8395,14 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
   const lastQuestion = lastUser?.shown ?? lastUser?.content ?? '';
   autoTier = classifyMessage(lastQuestion, payloadMessages.some(m => Array.isArray(m.content) && m.content.some(x => x.type === 'image_url')));
   /* Everyday chat only needs the recent turns; a shorter prompt starts answering sooner. */
-  if (!opts.messages && autoTier === 'quick' && payloadMessages.length > 14) payloadMessages = payloadMessages.slice(-14);
+  if (!opts.messages && autoTier === 'quick' && payloadMessages.length > 30 && !c.messages.slice(-30).some(m => GAME_RE.test(String(m.content || '')))) payloadMessages = payloadMessages.slice(-30);
   const currentLookup = needsFreshLookup(lastQuestion);
   /* Ordinary questions are answered from the model's own knowledge. A web search now runs only when the
      Web toggle is on or the question really needs fresh facts, because a search adds seconds to every reply. */
   const generalKnowledge = false;
   const shouldSearchWeb = opts.web !== false && (prefs.web || currentLookup || generalKnowledge);
   streamFastReasoning = shouldSearchWeb || prefs.thinking !== true;
-  if (shouldSearchWeb) stage('Searching the web');
+  if (shouldSearchWeb) stage(`Searching the web for "${lastQuestion.replace(/\s+/g, ' ').slice(0, 60)}"`);
   const webResults = shouldSearchWeb ? await webContext(lastQuestion) : '';
   if (shouldSearchWeb) stage(webResults ? 'Reading the search results' : 'Answering without web results');
   const webNote = shouldSearchWeb ? webPromptFor(webResults, currentLookup) : '';
@@ -8386,6 +8412,8 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
   // Calls our own serverless route, which adds the secret key on the server.
   // In-browser Qwen models run on this computer through WebLLM, with no server call.
   const reqMessages = fitMessages([{ role: 'system', content: (opts.systemPrompt || buildSystemPrompt()) + webNote }, ...payloadMessages]);
+  if (c.gameState) stage('Checking the saved board position');
+  else if (prefs.thinking === true) stage('Thinking it through');
   let res;
   /* When the chosen provider fails (an error status, or no connection), the request moves to another
      provider in the Auto chain. The provider that failed is skipped, and its failure is kept in the list
@@ -8446,7 +8474,7 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
     const dp = DIRECT_PROVIDERS[dpId];
     res = await viaProvider(dp.base + '/chat/completions', {
       model: useModel.slice(dpId.length + 1), stream: true,
-      ...(typeof prefs.temp === 'number' && prefs.temp !== 1 ? { temperature: prefs.temp } : {}),
+      ...{ temperature: Math.min(typeof prefs.temp === 'number' ? prefs.temp : 0.6, 0.7) },
       messages: textOnlyMessages(reqMessages)
     }, directHeaders(dpId), '/api/llmhub?provider=' + dpId);
   } else if (useModel.startsWith('openapi:')) {
@@ -8459,14 +8487,14 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
       model: useModel.slice('kilo:'.length),
       stream: true,
       ...reasoningPayload(),
-      ...(typeof prefs.temp === 'number' && prefs.temp !== 1 ? { temperature: prefs.temp } : {}),
+      ...{ temperature: Math.min(typeof prefs.temp === 'number' ? prefs.temp : 0.6, 0.7) },
       messages: reqMessages
     });
   } else if (useModel.startsWith('gw:')) {
     const [, gwProvider, ...gwModel] = useModel.split(':');
     res = await viaProvider('/api/providers?provider=' + encodeURIComponent(gwProvider), {
       model: gwModel.join(':'), stream: true, messages: reqMessages,
-      ...(typeof prefs.temp === 'number' && prefs.temp !== 1 ? { temperature: prefs.temp } : {})
+      ...{ temperature: Math.min(typeof prefs.temp === 'number' ? prefs.temp : 0.6, 0.7) }
     });
   } else if (useModel.startsWith('local:')) {
     const sep = useModel.indexOf(':', 6);
@@ -8475,7 +8503,7 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
     res = await viaProvider(base + '/v1/chat/completions', {
       model, stream: true,
       ...reasoningPayload(),
-      ...(typeof prefs.temp === 'number' && prefs.temp !== 1 ? { temperature: prefs.temp } : {}),
+      ...{ temperature: Math.min(typeof prefs.temp === 'number' ? prefs.temp : 0.6, 0.7) },
       messages: reqMessages
     });
   } else {
@@ -8483,7 +8511,7 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
       model: useModel,
       stream: true,
       ...reasoningPayload(),
-      ...(typeof prefs.temp === 'number' && prefs.temp !== 1 ? { temperature: prefs.temp } : {}),
+      ...{ temperature: Math.min(typeof prefs.temp === 'number' ? prefs.temp : 0.6, 0.7) },
       messages: reqMessages
     });
   }
@@ -8491,7 +8519,7 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
     const detail = await readErrorDetail(res);
     throw friendlyFailure(explainHttpFailure(res.status, detail, providerName(useModel)), res.status);
   }
-  stage('Writing the answer');
+  stage(CODE_INTENT_RE.test(lastQuestion) ? 'Writing the code' : 'Writing the answer');
 
   const started = Date.now();
   let frame = 0, lastPaint = 0, paintTimer = 0;
@@ -8608,6 +8636,17 @@ function harvestMemory(m) {
   }
 }
 
+/* A game in progress keeps its full position on the chat. The model ends each game reply with a hidden
+   [volt-state: ...] line; it is removed from the shown text and sent back in every later request. */
+function harvestGameState(m) {
+  const hit = /(?:^|\n)\s*\[volt-state:\s*([^\]]{1,900})\]\s*$/.exec(m.content || '');
+  if (!hit) return;
+  m.content = m.content.slice(0, hit.index).replace(/\s+$/, '');
+  const state = hit[1].trim();
+  const chat = current();
+  if (chat) chat.gameState = /^(none|ended|over)\b/i.test(state) ? null : state;
+}
+
 async function runAssistant(assistantMsg, retried = false) {
   const c = current();
   setBusy(true);
@@ -8616,7 +8655,14 @@ async function runAssistant(assistantMsg, retried = false) {
   const bodyEl = els.col.querySelector(`.msg[data-index="${c.messages.indexOf(assistantMsg)}"] .body`);
   let retryWith = null;
   try {
+    const replyStart = Date.now();
     await streamInto(assistantMsg, bodyEl);
+    if (Date.now() - replyStart < 20000 && looksGarbled(assistantMsg.content)) {
+      /* One automatic regeneration. The second reply replaces the broken one in place. */
+      assistantMsg.content = '';
+      assistantMsg.status = 'Rewriting a reply that came out garbled';
+      await streamInto(assistantMsg, bodyEl);
+    }
     if (looksLikeClassifier(assistantMsg.content)) {
       const e = new Error('This model returned a safety label instead of a reply, so it is not a chat model. It has been removed from the list. Send your message again.');
       e.permanent = true;
@@ -8662,6 +8708,7 @@ async function runAssistant(assistantMsg, retried = false) {
     setBusy(false);
     abortCtrl = null;
     harvestMemory(assistantMsg);
+    harvestGameState(assistantMsg);
     c.updated = Date.now();
     persist();
     renderAll();
@@ -11542,6 +11589,7 @@ async function voiceSend(text) {
     setBusy(false);
     abortCtrl = null;
     harvestMemory(assistantMsg);
+    harvestGameState(assistantMsg);
     c.updated = Date.now();
     persist();
     renderAll(false);
