@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>Kepler</title>
+<title>Kepler — AI assistant</title>
 <meta name="description" content="Kepler is a thoughtful AI assistant for reasoning, coding, math, diagrams, and voice. Clean, fast, and made for real work." />
 <meta name="theme-color" content="#0f766e" />
 <meta property="og:type" content="website" />
@@ -5157,7 +5157,7 @@ const els = {
 };
 
 let prefs = JSON.parse(localStorage.getItem('volt_prefs') || '{}');
-const PREF_DEFAULTS = { theme: 'dark', route: 'auto', size: 'normal', width: 'normal', temp: 0.6, rate: 1, voice: '', anthropicKey: '', openApiKey: '', byokBase: '', byokKey: '', byokModel: '', localBase: 'http://localhost:11434', localModel: '' };
+const PREF_DEFAULTS = { theme: 'dark', route: 'auto', size: 'normal', width: 'normal', temp: 0.8, rate: 1, voice: '', anthropicKey: '', openApiKey: '', byokBase: '', byokKey: '', byokModel: '', localBase: 'http://localhost:11434', localModel: '' };
 for (const k in PREF_DEFAULTS) if (prefs[k] === undefined) prefs[k] = PREF_DEFAULTS[k];
 prefs.profile = Object.assign({ name: '', role: '', notes: '' }, prefs.profile);
 if (!Array.isArray(prefs.memory)) prefs.memory = [];
@@ -8073,7 +8073,12 @@ function autoChain() {
     .map(x => x.p);
   /* Vision chains keep Puter last, as before: it is not used for pictures in the table. */
   const tail = tier === 'vision' ? puterFallbackEntries() : [];
-  return [...ranked, ...tail]
+  /* Everyday chat tries Nemotron 3.5 Lightning (free, on OpenRouter) first. Other tiers keep the table order. */
+  const NEMO_ID = 'nvidia/nemotron-3.5-lightning:free';
+  const nemo = tier === 'quick' && !prefs.codeMode
+    ? [{ model: NEMO_ID, url: OPENROUTER_ROUTE, wire: NEMO_ID, limit: 7000, plain: true }] : [];
+  const rest = [...ranked, ...tail].filter(p => !nemo.some(n => n.model === p.model));
+  return [...nemo, ...rest]
     .map(p => ({ ...p, limit: p.puter ? 25000 : p.model === AUTO_MODEL.id ? 12000 * slow : Math.min(p.limit, tier === 'quick' ? 4500 : 7000) * slow }));
 }
 /* Fallback order for Settings: every provider in the table for one category, with whether it can be used right now. */
@@ -8189,6 +8194,12 @@ async function autoChainFetch(reqMessages, parent, excludeKey = null, priorFailu
   }
 }
 let liveStage = null;
+let garbleRetry = false;
+/* Normal replies stay cool. A retry after a garbled reply is colder still, so it is more likely to come out clean. */
+function sampleTemp() {
+  const base = typeof prefs.temp === 'number' ? prefs.temp : 0.8;
+  return garbleRetry ? 0.9 : Math.min(base, 0.9);
+}
 async function autoChainPass(reqMessages, parent, excludeKey, priorFailures, retryOnly) {
   const failures = [...priorFailures];
   const paused = [];
@@ -8218,7 +8229,7 @@ async function autoChainPass(reqMessages, parent, excludeKey, priorFailures, ret
         model: p.wire,
         stream: true,
         ...(p.plain ? {} : reasoningPayload()),
-        ...{ temperature: Math.min(typeof prefs.temp === 'number' ? prefs.temp : 0.6, 0.7) },
+        ...{ temperature: sampleTemp() },
         messages: p.text ? textOnlyMessages(reqMessages) : p.cation ? cationMessages(reqMessages) : reqMessages
       };
     const headers = { 'Content-Type': 'application/json' };
@@ -8313,7 +8324,7 @@ function looksGarbled(text) {
   if ([...trigrams.values()].some(n => n >= 3)) return true;
   let doubled = 0;
   for (let i = 0; i + 1 < words.length; i++) if (words[i] === words[i + 1] && words[i].length > 1) doubled++;
-  return doubled >= 2;
+  return doubled >= 2 || (text.match(/\b(\w+):\s*\1:/gi) || []).length >= 2;
 }
 const GAME_RE = /\b(chess|checkers|draughts|tic[- ]?tac[- ]?toe|connect four|wordle|hangman|20 questions|battleship|sudoku|trivia|riddle|play a game|let'?s play|my move|your move|castle|checkmate|board)\b/i;
 function fitMessages(list) {
@@ -8472,7 +8483,7 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
     const dp = DIRECT_PROVIDERS[dpId];
     res = await viaProvider(dp.base + '/chat/completions', {
       model: useModel.slice(dpId.length + 1), stream: true,
-      ...{ temperature: Math.min(typeof prefs.temp === 'number' ? prefs.temp : 0.6, 0.7) },
+      ...{ temperature: sampleTemp() },
       messages: textOnlyMessages(reqMessages)
     }, directHeaders(dpId), '/api/llmhub?provider=' + dpId);
   } else if (useModel.startsWith('openapi:')) {
@@ -8485,14 +8496,14 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
       model: useModel.slice('kilo:'.length),
       stream: true,
       ...reasoningPayload(),
-      ...{ temperature: Math.min(typeof prefs.temp === 'number' ? prefs.temp : 0.6, 0.7) },
+      ...{ temperature: sampleTemp() },
       messages: reqMessages
     });
   } else if (useModel.startsWith('gw:')) {
     const [, gwProvider, ...gwModel] = useModel.split(':');
     res = await viaProvider('/api/providers?provider=' + encodeURIComponent(gwProvider), {
       model: gwModel.join(':'), stream: true, messages: reqMessages,
-      ...{ temperature: Math.min(typeof prefs.temp === 'number' ? prefs.temp : 0.6, 0.7) }
+      ...{ temperature: sampleTemp() }
     });
   } else if (useModel.startsWith('local:')) {
     const sep = useModel.indexOf(':', 6);
@@ -8501,7 +8512,7 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
     res = await viaProvider(base + '/v1/chat/completions', {
       model, stream: true,
       ...reasoningPayload(),
-      ...{ temperature: Math.min(typeof prefs.temp === 'number' ? prefs.temp : 0.6, 0.7) },
+      ...{ temperature: sampleTemp() },
       messages: reqMessages
     });
   } else {
@@ -8509,7 +8520,7 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
       model: useModel,
       stream: true,
       ...reasoningPayload(),
-      ...{ temperature: Math.min(typeof prefs.temp === 'number' ? prefs.temp : 0.6, 0.7) },
+      ...{ temperature: sampleTemp() },
       messages: reqMessages
     });
   }
@@ -8622,10 +8633,10 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
 
 /* Kepler stores a fact when the reply carries the [volt-remember: …] marker. */
 function harvestMemory(m) {
-  const hit = /(?:^|\n)\s*\[volt-remember:\s*([^\]\n]{1,200})\]\s*$/.exec(m.content || '');
-  if (!hit) return;
-  m.content = m.content.slice(0, hit.index).replace(/\s+$/, '');
-  const fact = hit[1].trim();
+  const all = [...(m.content || '').matchAll(/\[volt-remember:\s*([^\]\n]{1,200})\]/g)];
+  if (!all.length) return;
+  m.content = (m.content || '').replace(/\s*\[volt-remember:[^\]\n]{0,200}\]/g, '').replace(/[ \t]+$/gm, '').replace(/\s+$/, '');
+  const fact = all[all.length - 1][1].trim();
   prefs.memory = prefs.memory || [];
   if (!prefs.memory.some(x => x.toLowerCase() === fact.toLowerCase())) {
     prefs.memory.push(fact);
@@ -8637,10 +8648,10 @@ function harvestMemory(m) {
 /* A game in progress keeps its full position on the chat. The model ends each game reply with a hidden
    [volt-state: ...] line; it is removed from the shown text and sent back in every later request. */
 function harvestGameState(m) {
-  const hit = /(?:^|\n)\s*\[volt-state:\s*([^\]]{1,900})\]\s*$/.exec(m.content || '');
-  if (!hit) return;
-  m.content = m.content.slice(0, hit.index).replace(/\s+$/, '');
-  const state = hit[1].trim();
+  const all = [...(m.content || '').matchAll(/\[volt-state:\s*([^\]]{1,900})\]/g)];
+  if (!all.length) return;
+  m.content = (m.content || '').replace(/\s*\[volt-state:[^\]]{0,900}\]/g, '').replace(/\s+$/, '');
+  const state = all[all.length - 1][1].trim();
   const chat = current();
   if (chat) chat.gameState = /^(none|ended|over)\b/i.test(state) ? null : state;
 }
@@ -8653,13 +8664,13 @@ async function runAssistant(assistantMsg, retried = false) {
   const bodyEl = els.col.querySelector(`.msg[data-index="${c.messages.indexOf(assistantMsg)}"] .body`);
   let retryWith = null;
   try {
-    const replyStart = Date.now();
     await streamInto(assistantMsg, bodyEl);
-    if (Date.now() - replyStart < 20000 && looksGarbled(assistantMsg.content)) {
+    if (looksGarbled(assistantMsg.content)) {
+      garbleRetry = true;
       /* One automatic regeneration. The second reply replaces the broken one in place. */
       assistantMsg.content = '';
       assistantMsg.status = 'Rewriting a reply that came out garbled';
-      await streamInto(assistantMsg, bodyEl);
+      try { await streamInto(assistantMsg, bodyEl); } finally { garbleRetry = false; }
     }
     if (looksLikeClassifier(assistantMsg.content)) {
       const e = new Error('This model returned a safety label instead of a reply, so it is not a chat model. It has been removed from the list. Send your message again.');
