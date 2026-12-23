@@ -17628,7 +17628,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && voice.acti
   })();
 
 /* ============================ SNOW ============================ */
-/* Snow falls from the top of the screen and settles as a continuous soft layer on the TOP edge of the text box. */
+/* Snow falls from the top of the screen and settles as a continuous soft layer that follows the TOP curves of the text box. */
 const snowMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const snowOn = () => prefs.snow !== false && !snowMotion.matches;
 
@@ -17638,11 +17638,11 @@ function newScreenFlake() {
   return {
     x: Math.random() * snowW,
     y: -Math.random() * 40,
-    r: 0.9 + Math.random() * 1.7,
-    v: 36 + Math.random() * 48,
-    sway: 8 + Math.random() * 18,
+    r: 0.55 + Math.random() * 1.05,   // smaller, more subtle flakes
+    v: 32 + Math.random() * 42,
+    sway: 7 + Math.random() * 16,
     ph: Math.random() * Math.PI * 2,
-    a: 0.55 + Math.random() * 0.4
+    a: 0.32 + Math.random() * 0.28    // lower opacity for subtlety
   };
 }
 
@@ -17655,14 +17655,32 @@ function resizeSnow() {
   snowCanvas.width = Math.round(snowW * dpr);
   snowCanvas.height = Math.round(snowH * dpr);
   snowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const count = Math.min(140, Math.max(40, Math.round(snowW / 12)));
+  const count = Math.min(110, Math.max(32, Math.round(snowW / 16))); // slightly fewer flakes
   if (snowFlakes.length !== count) {
     snowFlakes = Array.from({ length: count }, newScreenFlake);
   }
-  // heights array sized to screen width for the textbox top-edge accumulation
   if (!snowHeights || snowHeights.length !== snowW) {
     snowHeights = new Float32Array(snowW);
   }
+}
+
+/* Returns the local top surface Y of the composer at a given screen X, accounting for rounded top corners. */
+function composerSurfaceY(x, left, right, top, radius) {
+  if (x < left || x > right) return top;
+  const r = Math.max(4, radius);
+  const leftCurveEnd = left + r;
+  const rightCurveStart = right - r;
+  if (x <= leftCurveEnd) {
+    const dx = x - leftCurveEnd;
+    const dy = Math.sqrt(Math.max(0, r * r - dx * dx));
+    return top + r - dy;
+  }
+  if (x >= rightCurveStart) {
+    const dx = x - rightCurveStart;
+    const dy = Math.sqrt(Math.max(0, r * r - dx * dx));
+    return top + r - dy;
+  }
+  return top;
 }
 
 function drawSnow(t) {
@@ -17670,77 +17688,88 @@ function drawSnow(t) {
   snowLast = t;
   snowCtx.clearRect(0, 0, snowW, snowH);
   const dark = document.documentElement.dataset.theme === 'dark';
-  const fill = dark ? '#ffffff' : '#f4f8ff';
+  const fill = dark ? '#ffffff' : '#eef4ff';
 
-  // Locate the textbox top edge in screen coordinates
   const input = document.getElementById('input');
   const composer = input && input.closest('.composer');
-  let boxTop = -1, boxLeft = 0, boxRight = 0;
+  let boxTop = -1, boxLeft = 0, boxRight = 0, radius = 22;
   if (composer) {
     const r = composer.getBoundingClientRect();
     boxTop = r.top;
     boxLeft = r.left;
     boxRight = r.right;
+    radius = parseFloat(getComputedStyle(composer).borderTopLeftRadius) || 22;
   }
 
-  // Draw continuous settled snow only above the top edge (no fill inside the box corners)
+  // Draw settled snow that follows the top curves
   if (boxTop > 0 && snowHeights && composer) {
-    const r = composer.getBoundingClientRect();
-    const radius = parseFloat(getComputedStyle(composer).borderTopLeftRadius) || 18;
-    const left = r.left, right = r.right, top = r.top;
+    const left = boxLeft, right = boxRight, top = boxTop;
+    const step = 1;
     snowCtx.fillStyle = fill;
-    snowCtx.globalAlpha = 0.96;
+    snowCtx.globalAlpha = 0.62; // more subtle pile
     snowCtx.beginPath();
-    snowCtx.moveTo(left + radius, top);
-    for (let x = Math.floor(left + radius); x <= Math.ceil(right - radius); x++) {
+    let started = false;
+    for (let x = Math.floor(left); x <= Math.ceil(right); x += step) {
       const xi = Math.max(0, Math.min(snowW - 1, x));
+      const surface = composerSurfaceY(x, left, right, top, radius);
       const rise = snowHeights[xi] || 0;
-      snowCtx.lineTo(x, top - rise);
+      const y = surface - rise;
+      if (!started) { snowCtx.moveTo(x, y); started = true; }
+      else snowCtx.lineTo(x, y);
     }
-    snowCtx.lineTo(right - radius, top);
+    // close down to the surface so the pile sits cleanly
+    snowCtx.lineTo(right, composerSurfaceY(right, left, right, top, radius));
+    snowCtx.lineTo(left, composerSurfaceY(left, left, right, top, radius));
     snowCtx.closePath();
     snowCtx.fill();
-    // soft highlight
-    snowCtx.globalAlpha = 0.45;
+
+    // soft highlight ridge
+    snowCtx.globalAlpha = 0.28;
     snowCtx.beginPath();
-    snowCtx.moveTo(left + radius, top);
-    for (let x = Math.floor(left + radius); x <= Math.ceil(right - radius); x++) {
+    started = false;
+    for (let x = Math.floor(left); x <= Math.ceil(right); x += step) {
       const xi = Math.max(0, Math.min(snowW - 1, x));
-      const rise = Math.max(0, (snowHeights[xi] || 0) - 1.4);
-      snowCtx.lineTo(x, top - rise);
+      const surface = composerSurfaceY(x, left, right, top, radius);
+      const rise = Math.max(0, (snowHeights[xi] || 0) - 1.1);
+      const y = surface - rise;
+      if (!started) { snowCtx.moveTo(x, y); started = true; }
+      else snowCtx.lineTo(x, y);
     }
-    snowCtx.lineTo(right - radius, top);
+    snowCtx.lineTo(right, composerSurfaceY(right, left, right, top, radius));
+    snowCtx.lineTo(left, composerSurfaceY(left, left, right, top, radius));
     snowCtx.closePath();
     snowCtx.fill();
   }
 
-  // Falling flakes from the top of the screen
+  // Falling flakes
   snowCtx.fillStyle = fill;
   for (const f of snowFlakes) {
     f.y += f.v * dt;
-    f.ph += dt * 1.2;
+    f.ph += dt * 1.15;
     f.x += Math.sin(f.ph) * f.sway * dt;
     if (f.x < -8) f.x = snowW + 8;
     else if (f.x > snowW + 8) f.x = -8;
 
     let landed = false;
-    if (boxTop > 0 && f.y >= boxTop - 2 && f.x >= boxLeft - 4 && f.x <= boxRight + 4) {
+    if (boxTop > 0 && f.x >= boxLeft - 6 && f.x <= boxRight + 6) {
       const xi = Math.max(0, Math.min(snowW - 1, Math.floor(f.x)));
-      const ground = boxTop - (snowHeights[xi] || 0);
-      if (f.y >= ground) {
-        const deposit = 1.6 + Math.random() * 1.2;
-        for (let d = -8; d <= 8; d++) {
+      const surface = composerSurfaceY(f.x, boxLeft, boxRight, boxTop, radius);
+      const ground = surface - (snowHeights[xi] || 0);
+      if (f.y >= ground - 1) {
+        // Faster accumulation
+        const deposit = 3.8 + Math.random() * 2.6;
+        for (let d = -7; d <= 7; d++) {
           const nx = xi + d;
           if (nx >= 0 && nx < snowW) {
-            const falloff = Math.exp(-(d * d) / 18);
-            snowHeights[nx] = Math.min(32, (snowHeights[nx] || 0) + deposit * falloff);
+            const falloff = Math.exp(-(d * d) / 16);
+            snowHeights[nx] = Math.min(28, (snowHeights[nx] || 0) + deposit * falloff);
           }
         }
-        // Smooth the whole layer so it stays even
+        // Light smoothing so the layer stays soft but builds quickly
         const smoothed = new Float32Array(snowW);
         for (let i = 0; i < snowW; i++) {
           let sum = 0, n = 0;
-          for (let k = -6; k <= 6; k++) {
+          for (let k = -4; k <= 4; k++) {
             const j = i + k;
             if (j >= 0 && j < snowW) { sum += snowHeights[j]; n++; }
           }
@@ -17749,14 +17778,14 @@ function drawSnow(t) {
         for (let i = 0; i < snowW; i++) snowHeights[i] = smoothed[i];
         landed = true;
       }
-    } else if (f.y > snowH + 6) {
+    } else if (f.y > snowH + 8) {
       landed = true;
     }
 
     if (landed) {
       Object.assign(f, newScreenFlake());
     } else {
-      snowCtx.globalAlpha = f.a * (0.7 + 0.3 * Math.sin(f.ph));
+      snowCtx.globalAlpha = f.a * (0.75 + 0.25 * Math.sin(f.ph));
       snowCtx.beginPath();
       snowCtx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
       snowCtx.fill();
