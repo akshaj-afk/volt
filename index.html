@@ -14619,7 +14619,7 @@ $('setNotes').addEventListener('input', e => { prefs.profile.notes = e.target.va
 $('setSpeak').addEventListener('change', e => { prefs.speak = e.target.checked; els.speakToggle.checked = e.target.checked; persist(); if (!prefs.speak) stopSpeaking(); });
 $('setAutoPrev').addEventListener('change', e => { prefs.autoPreview = e.target.checked; persist(); });
 $('setCode').addEventListener('change', e => setCodeMode(e.target.checked));
-$('setSnow').addEventListener('change', e => { prefs.snow = e.target.checked; persist(); if (typeof snowCanvas !== 'undefined') { snowCanvas.hidden = !e.target.checked; if (e.target.checked) startScreenSnow(); else if (snowRaf) { cancelAnimationFrame(snowRaf); snowRaf = 0; } } const btn = document.getElementById('snowStopBtn'); if (btn) btn.style.display = e.target.checked ? '' : 'none'; });
+$('setSnow').addEventListener('change', e => { prefs.snow = e.target.checked; persist(); if (typeof snowCanvas !== 'undefined') { snowCanvas.hidden = !e.target.checked; if (e.target.checked) startScreenSnow(); else if (snowRaf) { cancelAnimationFrame(snowRaf); snowRaf = 0; } } const btn = document.getElementById('snowStopBtn'); if (btn) { btn.style.display = ''; btn.style.opacity = e.target.checked ? '1' : '0.45'; btn.title = e.target.checked ? 'Stop snow' : 'Start snow'; } });
 $('setWeb').addEventListener('change', e => {
   prefs.web = e.target.checked;
   persist();
@@ -17683,62 +17683,33 @@ function drawSnow(t) {
     boxRight = r.right;
   }
 
-  // Draw continuous settled snow that curves around the rounded top of the textbox
+  // Draw continuous settled snow only above the top edge (no fill inside the box corners)
   if (boxTop > 0 && snowHeights && composer) {
     const r = composer.getBoundingClientRect();
     const radius = parseFloat(getComputedStyle(composer).borderTopLeftRadius) || 18;
-    snowCtx.fillStyle = fill;
-    snowCtx.globalAlpha = 0.97;
-    snowCtx.beginPath();
-    // Follow the rounded top edge, then rise by the settled height
     const left = r.left, right = r.right, top = r.top;
+    snowCtx.fillStyle = fill;
+    snowCtx.globalAlpha = 0.96;
+    snowCtx.beginPath();
     snowCtx.moveTo(left + radius, top);
-    // left curve
-    snowCtx.arcTo(left, top, left, top + radius, radius);
-    // bottom of left side a bit so the fill closes
-    snowCtx.lineTo(left, top + 2);
-    // now the snow surface, walking left to right and lifting by heights
-    for (let x = Math.floor(left); x <= Math.ceil(right); x++) {
+    for (let x = Math.floor(left + radius); x <= Math.ceil(right - radius); x++) {
       const xi = Math.max(0, Math.min(snowW - 1, x));
       const rise = snowHeights[xi] || 0;
-      // approximate the rounded top: lower the baseline near the corners
-      const distFromLeft = x - left;
-      const distFromRight = right - x;
-      let baseline = top;
-      if (distFromLeft < radius) {
-        const dx = radius - distFromLeft;
-        baseline = top + radius - Math.sqrt(Math.max(0, radius * radius - dx * dx));
-      } else if (distFromRight < radius) {
-        const dx = radius - distFromRight;
-        baseline = top + radius - Math.sqrt(Math.max(0, radius * radius - dx * dx));
-      }
-      snowCtx.lineTo(x, baseline - rise);
+      snowCtx.lineTo(x, top - rise);
     }
-    snowCtx.lineTo(right, top + 2);
-    // right curve back
-    snowCtx.arcTo(right, top, right - radius, top, radius);
+    snowCtx.lineTo(right - radius, top);
     snowCtx.closePath();
     snowCtx.fill();
-    // soft highlight ridge
-    snowCtx.globalAlpha = 0.5;
+    // soft highlight
+    snowCtx.globalAlpha = 0.45;
     snowCtx.beginPath();
     snowCtx.moveTo(left + radius, top);
-    for (let x = Math.floor(left); x <= Math.ceil(right); x++) {
+    for (let x = Math.floor(left + radius); x <= Math.ceil(right - radius); x++) {
       const xi = Math.max(0, Math.min(snowW - 1, x));
-      const rise = Math.max(0, (snowHeights[xi] || 0) - 1.6);
-      const distFromLeft = x - left;
-      const distFromRight = right - x;
-      let baseline = top;
-      if (distFromLeft < radius) {
-        const dx = radius - distFromLeft;
-        baseline = top + radius - Math.sqrt(Math.max(0, radius * radius - dx * dx));
-      } else if (distFromRight < radius) {
-        const dx = radius - distFromRight;
-        baseline = top + radius - Math.sqrt(Math.max(0, radius * radius - dx * dx));
-      }
-      snowCtx.lineTo(x, baseline - rise);
+      const rise = Math.max(0, (snowHeights[xi] || 0) - 1.4);
+      snowCtx.lineTo(x, top - rise);
     }
-    snowCtx.lineTo(right, top);
+    snowCtx.lineTo(right - radius, top);
     snowCtx.closePath();
     snowCtx.fill();
   }
@@ -17829,16 +17800,24 @@ function initSnow() {
   startScreenSnow();
   const stopBtn = document.getElementById('snowStopBtn');
   if (stopBtn) {
+    const syncBtn = () => {
+      const on = snowOn();
+      stopBtn.textContent = on ? '❄' : '❄';
+      stopBtn.title = on ? 'Stop snow' : 'Start snow';
+      stopBtn.style.opacity = on ? '1' : '0.45';
+      stopBtn.style.display = '';
+    };
     stopBtn.addEventListener('click', () => {
-      prefs.snow = false;
+      prefs.snow = !snowOn();
       persist();
-      snowCanvas.hidden = true;
-      if (snowRaf) { cancelAnimationFrame(snowRaf); snowRaf = 0; }
+      snowCanvas.hidden = !snowOn();
+      if (snowOn()) startScreenSnow();
+      else if (snowRaf) { cancelAnimationFrame(snowRaf); snowRaf = 0; }
       const setSnow = document.getElementById('setSnow');
-      if (setSnow) setSnow.checked = false;
-      stopBtn.style.display = 'none';
+      if (setSnow) setSnow.checked = snowOn();
+      syncBtn();
     });
-    if (!snowOn()) stopBtn.style.display = 'none';
+    syncBtn();
   }
 }
 initSnow();
