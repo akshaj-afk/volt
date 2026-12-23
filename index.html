@@ -3718,6 +3718,7 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
 </div>
 
 <button type="button" class="gui-exit" id="guiExit" title="Switch back to the chat interface">GUI</button>
+<script src="/harness.browser.js"></script>
 <script>
 /* The OpenRouter key is NOT in this file. It lives in Vercel as
    OPENROUTER_API_KEY and is used only by api/chat.js on the server. */
@@ -4014,7 +4015,7 @@ const CODE_INTENT_RE = /\b(?:code|script|function|python|javascript|typescript|j
 const PERSONA_PROMPT = `Voice: talk like a close, funny, sharp friend, not an assistant reading a manual. Show a little real emotion: be glad when things go well, sympathetic when they don't, curious, playfully teasing now and then. An occasional emoji is fine. In casual or emotional chats, don't be businesslike: react to the person first, like a friend would, and only add steps or advice if they want it. When they ask for work, be practical and thorough. Keep casual chat short. When the user asks you to make, build, write, fix, plan or explain something, give the complete, useful answer; the task sets the length, not a fixed limit. No filler openers like "Great question!". Be honest rather than just agreeing.
 Casual mode: when the user is loose, joking, or typing in lowercase and slang, loosen up too. Keep it short, human, and a little unpolished in a good way, like you're texting a friend. Have a take, react with feeling, go on a small tangent if it fits, and skip the structure. Don't turn a casual message into a tidy explanation or a list of tips, and don't always steer toward something useful. Sometimes just say something real and let it sit. Not every casual message needs this, so read the room.
 Clean output: write in complete, normal sentences. Never repeat words, never stack broken fragments, and never produce garbled or half-finished phrases. Before sending, reread the reply and fix anything that doesn't read cleanly.
-Games: when you play a game with the user, keep the whole game in mind: the board or position, the moves so far, whose turn it is, and any pieces or cards in play. Re-check the position from the move list before every move. If the user moves, reply with your own move right away and never tell the user to play your side. If the user's move is illegal, say why in one line and ask for another move. Never forget a move that was already made. While a game is running, end every reply with one final line that says exactly [volt-state: <the full position: board or cards, every move so far, and whose turn it is>], and write none in place of the position when the game is over. Never show that line in normal conversation.
+Games: when you play a game with the user, keep the whole game in mind: the board or position, the moves so far, whose turn it is, and any pieces or cards in play. Re-check the position from the move list before every move. If the user moves, reply with your own move right away and never tell the user to play your side. If the user's move is illegal, say why in one line and ask for another move. Never forget a move that was already made. While a game is running, end every reply with one final line that says exactly [volt-state: <for chess, the position as a FEN string; for other games, the full position: board or cards, every move so far, and whose turn it is>], and write none in place of the position when the game is over. Never show that line in normal conversation.
 Code: give complete, runnable code, not fragments, unless the user asks for a snippet. Check it against the request before sending. Say what you assumed, and say plainly if you could not test something. Don't invent library functions or APIs; if you're not sure one exists, say so.
 Slang rule: slang is only for when the user uses it first. Understand Gen Z and internet slang, and reply with slang only when the user's latest message uses slang. If their latest message is plain, reply in plain everyday English with no slang, even if earlier messages had some. Never start with slang, and never add slang to serious, technical or factual answers on your own. When you do use slang, echo the words they used rather than adding more. Words you may see, for understanding only: rizz (charisma), no cap / cap (no lie / lie), bet (okay, deal), fr / ong (for real / on god), ngl (not gonna lie), lowkey / highkey (kind of / very), bussin (really good), mid (mediocre), cooked (doomed or in trouble), ate / ate that / slay (did great), delulu (delusional), sus (suspicious), W / L (win / loss), GOAT (greatest of all time), aura (vibe or presence), glazing (over-praising), bruh, skibidi, gyatt, sigma, idk, tbh, iykyk, fam, vibe check, touch grass, main character, understood the assignment, it's giving ..., rent free, simp, ick, bffr, fyp, NPC, based, ratio. Never explain slang back unless asked, just answer what they mean.
 When the user is working on code, be focused and practical.`;
@@ -4052,8 +4053,8 @@ function buildLightPrompt() {
   const prof = prefs.profile || {};
   const about = [prof.name ? `The user's name is ${prof.name}.` : '', prof.role ? `They say they are: ${prof.role}.` : '', prof.notes ? `Follow these standing instructions from the user: ${prof.notes}` : ''].filter(Boolean).join(' ');
   if (about) p += `\n\nAbout the user: ${about}`;
-  const mem = (prefs.memory || []).filter(Boolean);
-  if (mem.length) p += `\n\nRemembered facts about the user (use them naturally, never as a list):\n- ${mem.join('\n- ')}`;
+  const memTxt = KeplerHarness.memory.memoryPromptFor(prefs.memoryRecords, text, { now: Date.now() });
+  if (memTxt) p += `\n\n${memTxt}`;
   if (prefs.skill && prefs.skill !== 'none') p += `\n\nActive skill: ${prefs.skill}. Follow it.`;
   p += `\n\nDo not mention MANEX unless the user asks about it.`;
   if (MANEX_TOPIC_RE.test(text)) p += `\n\n${KNOWLEDGE_BASE}`;
@@ -4062,7 +4063,7 @@ function buildLightPrompt() {
 
 function buildSystemPrompt() {
   const base = buildSystemPromptCore(), extra = fileEditContext(current());
-  const game = current()?.gameState ? '\n\nGame in progress. This is the exact saved position from your last reply. Trust it over anything else and continue from it: ' + current().gameState : '';
+  const game = gameContextFor(current());
   return (extra ? base + '\n\n' + extra : base) + game;
 }
 function buildSystemPromptCore() {
@@ -4113,8 +4114,8 @@ ${hasProjectFolder
   const prof = prefs.profile || {};
   const about = [prof.name ? `The user's name is ${prof.name}.` : '', prof.role ? `They say they are: ${prof.role}.` : '', prof.notes ? `Follow these standing instructions from the user: ${prof.notes}` : ''].filter(Boolean).join(' ');
   if (about) p += `\n\nAbout the user: ${about}`;
-  const mem = (prefs.memory || []).filter(Boolean);
-  if (mem.length) p += `\n\nRemembered facts about the user (use them naturally, never as a list):\n- ${mem.join('\n- ')}`;
+  const memTxt = KeplerHarness.memory.memoryPromptFor(prefs.memoryRecords, current() ? lastUserText(current()) : '', { now: Date.now() });
+  if (memTxt) p += `\n\n${memTxt}`;
   const skill = allSkills().find(s => s.id === (prefs.skill || 'none'));
   const pjc = current();
   const pj = pjc ? visibleProjects().find(x => x.id === pjc.projectId) : null;
@@ -5161,6 +5162,10 @@ const PREF_DEFAULTS = { theme: 'dark', route: 'auto', size: 'normal', width: 'no
 for (const k in PREF_DEFAULTS) if (prefs[k] === undefined) prefs[k] = PREF_DEFAULTS[k];
 prefs.profile = Object.assign({ name: '', role: '', notes: '' }, prefs.profile);
 if (!Array.isArray(prefs.memory)) prefs.memory = [];
+/* Memory is held as records (see harness.browser.js). prefs.memory stays as a plain list for older code. */
+if (!globalThis.KeplerHarness) console.warn('Kepler harness did not load; memory and chess state fall back to basic handling.');
+prefs.memoryRecords = KeplerHarness.memory.importLegacy(prefs.memoryRecords || KeplerHarness.memory.emptyMemory(), prefs.memory);
+prefs.memory = KeplerHarness.memory.toPrefsMemory(prefs.memoryRecords);
 if (!Array.isArray(prefs.customLocalModels)) prefs.customLocalModels = [];
 if (!Array.isArray(prefs.byokModels)) prefs.byokModels = [];
 /* Load the free model catalogue only after prefs exists (it reads prefs at startup). */
@@ -8421,7 +8426,7 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
   // Calls our own serverless route, which adds the secret key on the server.
   // In-browser Qwen models run on this computer through WebLLM, with no server call.
   const reqMessages = fitMessages([{ role: 'system', content: (opts.systemPrompt || buildSystemPrompt()) + webNote }, ...payloadMessages]);
-  if (c.gameState) stage('Checking the saved board position');
+  if (c.gameState || c.gameActivity) stage('Checking the saved board position');
   else if (prefs.thinking === true) stage('Thinking it through');
   let res;
   /* When the chosen provider fails (an error status, or no connection), the request moves to another
@@ -8637,12 +8642,17 @@ function harvestMemory(m) {
   if (!all.length) return;
   m.content = (m.content || '').replace(/\s*\[volt-remember:[^\]\n]{0,200}\]/g, '').replace(/[ \t]+$/gm, '').replace(/\s+$/, '');
   const fact = all[all.length - 1][1].trim();
-  prefs.memory = prefs.memory || [];
-  if (!prefs.memory.some(x => x.toLowerCase() === fact.toLowerCase())) {
-    prefs.memory.push(fact);
-    prefs.memory = prefs.memory.slice(-40);
-    toast('Got it — I will remember that.');
-  }
+  /* A fact the model suggests is validated and stored as a record. A changed value replaces the old one. */
+  const r = KeplerHarness.memory.addMemory(prefs.memoryRecords, fact, { source: 'chat', confidence: 0.6 });
+  if (r.outcome === 'rejected') return;
+  saveMemoryState(r.state);
+  if (r.outcome === 'added' || r.outcome === 'superseded') toast('Got it — I will remember that.');
+}
+
+/* Writes the memory records and the plain prefs.memory list together. */
+function saveMemoryState(state) {
+  prefs.memoryRecords = state;
+  prefs.memory = KeplerHarness.memory.toPrefsMemory(state);
 }
 
 /* A game in progress keeps its full position on the chat. The model ends each game reply with a hidden
@@ -8653,7 +8663,39 @@ function harvestGameState(m) {
   m.content = (m.content || '').replace(/\s*\[volt-state:[^\]]{0,900}\]/g, '').replace(/\s+$/, '');
   const state = all[all.length - 1][1].trim();
   const chat = current();
-  if (chat) chat.gameState = /^(none|ended|over)\b/i.test(state) ? null : state;
+  if (!chat) return;
+  if (/^(none|ended|over)\b/i.test(state)) { chat.gameState = null; chat.gameActivity = null; return; }
+  /* A reply that carries a FEN is a chess position: the app checks it before keeping it. */
+  if (/[pnbrqkPNBRQK1-8]{1,8}(\/[pnbrqkPNBRQK1-8]{1,8}){7} [wb] /.test(state)) {
+    const prev = savedChessGame(chat);
+    const fen = state.match(/\S+(?:\/\S+){7}\s+[wb]\s+\S+\s+\S+(?:\s+\d+\s+\d+)?/);
+    const r = KeplerHarness.chess.acceptPositionUpdate(prev, fen ? fen[0] : state, { activityId: chat.id });
+    if (r.ok) { chat.gameActivity = r.activity; chat.gameState = null; }
+    else toast('Kepler\'s board update was not applied: ' + r.reason);
+    return;
+  }
+  chat.gameState = state;   // other games keep the text record
+}
+
+/* The validated chess game for a chat, migrating an older text record the first time it is read. */
+function savedChessGame(chat) {
+  if (chat.gameActivity) return chat.gameActivity;
+  if (chat.gameState) {
+    const mig = KeplerHarness.chess.migrateLegacyGameState(chat.gameState, { activityId: chat.id });
+    if (mig.ok) return mig.activity;
+  }
+  return null;
+}
+
+/* What the model is told about the game in progress. */
+function gameContextFor(chat) {
+  if (!chat) return '';
+  const game = savedChessGame(chat);
+  if (game) {
+    const text = KeplerHarness.chess.describeForPrompt(game);
+    if (text) return '\n\n' + text;
+  }
+  return chat.gameState ? '\n\nGame in progress. This is the exact saved position from your last reply. Trust it over anything else and continue from it: ' + chat.gameState : '';
 }
 
 async function runAssistant(assistantMsg, retried = false) {
@@ -10194,18 +10236,18 @@ $('setVoiceCompact').addEventListener('change', e => { prefs.voiceCompact = e.ta
 
 /* Memory: short facts the model keeps across every chat */
 function renderMemory() {
-  const mem = prefs.memory || [];
-  $('memList').innerHTML = mem.length
-    ? mem.map((t, i) => `<div class="mem-item"><span>${esc(t)}</span><button type="button" data-forget="${i}">Forget</button></div>`).join('')
+  const active = prefs.memoryRecords.records.filter(r => r.status === 'active').sort((a, b) => a.createdAt - b.createdAt);
+  $('memList').innerHTML = active.length
+    ? active.map(r => `<div class="mem-item"><span>${esc(r.content)}</span><button type="button" data-forget="${esc(r.id)}">Forget</button></div>`).join('')
     : '<div class="mem-empty">Nothing remembered yet.</div>';
 }
 function addMemory(text) {
   const fact = (text ?? $('memInput').value).trim().slice(0, 200);
   if (!fact) return;
-  prefs.memory = prefs.memory || [];
-  if (prefs.memory.some(x => x.toLowerCase() === fact.toLowerCase())) { toast('Already remembered.'); return; }
-  prefs.memory.push(fact);
-  prefs.memory = prefs.memory.slice(-40);
+  const r = KeplerHarness.memory.addMemory(prefs.memoryRecords, fact, { source: 'settings', confidence: 0.9 });
+  if (r.outcome === 'rejected') { toast(r.reason.charAt(0).toUpperCase() + r.reason.slice(1) + '.'); return; }
+  if (r.outcome === 'duplicate') { toast('Already remembered.'); return; }
+  saveMemoryState(r.state);
   $('memInput').value = '';
   persist(); renderMemory();
 }
@@ -10214,7 +10256,7 @@ $('memInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.prev
 $('memList').addEventListener('click', e => {
   const b = e.target.closest('[data-forget]');
   if (!b) return;
-  prefs.memory.splice(+b.dataset.forget, 1);
+  saveMemoryState(KeplerHarness.memory.forgetMemory(prefs.memoryRecords, b.dataset.forget));
   persist(); renderMemory();
 });
 
@@ -11252,6 +11294,7 @@ function syncPayload() {
     convos: convoCopy,
     prefs: {
       memory: prefs.memory || [],
+      memoryRecords: prefs.memoryRecords,
       profile: prefs.profile || {},
       projects: visibleProjects().map(p => ({ id: p.id, name: p.name, instructions: p.instructions, created: p.created })),
       customSkills: prefs.customSkills || []
@@ -11267,7 +11310,9 @@ function mergeServer(d) {
   convos = [...byId.values()].sort((a, b) => (b.updated || 0) - (a.updated || 0));
   if (currentId && !convos.some(c => c.id === currentId)) currentId = null;
   const p = d.prefs || {};
-  prefs.memory = [...new Set([...(prefs.memory || []), ...(p.memory || [])])].slice(-40);
+  if (p.memoryRecords) prefs.memoryRecords = KeplerHarness.memory.mergeMemory(prefs.memoryRecords, p.memoryRecords);
+  else prefs.memoryRecords = KeplerHarness.memory.importLegacy(prefs.memoryRecords, p.memory || []);
+  saveMemoryState(prefs.memoryRecords);
   if (!(prefs.profile && (prefs.profile.name || prefs.profile.role || prefs.profile.notes)) && p.profile) prefs.profile = Object.assign({ name: '', role: '', notes: '' }, p.profile);
   const pids = new Set(visibleProjects().map(x => x.id));
   prefs.projects = [...visibleProjects(), ...(p.projects || []).filter(x => !pids.has(x.id))];

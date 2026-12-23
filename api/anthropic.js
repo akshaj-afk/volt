@@ -1,3 +1,6 @@
+import { createSseParser } from '../lib/sse.js';
+import { createAnthropicTranslator } from '../lib/anthropic-stream.js';
+
 export const config = { runtime: 'edge' };
 
 export default async function handler(req) {
@@ -69,41 +72,35 @@ export default async function handler(req) {
     });
   }
 
-  // Convert Anthropic SSE to OpenAI-style SSE expected by Kepler.
+  // Convert Anthropic SSE to the OpenAI-style SSE Kepler reads. Thinking goes to reasoning_content, never to content.
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
+  let reader = null;
   const stream = new ReadableStream({
     async start(controller) {
-      const reader = upstream.body.getReader();
-      let buf = '';
-      const send = (obj) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
+      const parser = createSseParser();
+      const translator = createAnthropicTranslator();
+      const emit = obj => controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
+      const feed = events => { for (const sse of events) for (const chunk of translator.onSse(sse)) emit(chunk); };
       try {
-        while (true) {
+        reader = upstream.body.getReader();
+        for (;;) {
           const { value, done } = await reader.read();
           if (done) break;
-          buf += decoder.decode(value, { stream: true });
-          const lines = buf.split(/\r?\n/);
-          buf = lines.pop() || '';
-          for (const line of lines) {
-            if (!line.startsWith('data:')) continue;
-            const data = line.slice(5).trim();
-            if (!data || data === '[DONE]') continue;
-            let ev; try { ev = JSON.parse(data); } catch { continue; }
-            if (ev.type === 'content_block_delta') {
-              const t = ev.delta?.text || ev.delta?.thinking || '';
-              if (t) send({ choices: [{ delta: { content: t } }] });
-            } else if (ev.type === 'message_delta') {
-              // stop reason ignored
-            } else if (ev.type === 'error') {
-              send({ error: { message: ev.error?.message || 'Anthropic error' } });
-            }
-          }
+          feed(parser.push(decoder.decode(value, { stream: true })));
         }
+        feed(parser.push(decoder.decode()));   // flush any UTF-8 bytes still held by the decoder
+        feed(parser.end());
+        for (const chunk of translator.finish()) emit(chunk);
       } catch (e) {
-        send({ error: { message: e?.message || 'Stream error' } });
+        emit({ error: { message: e?.message || 'Stream error' } });
       }
       controller.enqueue(encoder.encode('data: [DONE]\n\n'));
       controller.close();
+    },
+    /* The browser stopped reading (the user cancelled or a faster provider won): stop the upstream call too. */
+    cancel(reason) {
+      try { reader?.cancel(reason); } catch { /* already closed */ }
     }
   });
 

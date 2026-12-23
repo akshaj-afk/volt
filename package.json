@@ -2,7 +2,18 @@
   "name": "volt",
   "private": true,
   "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "build:browser": "node scripts/build-browser.mjs"
+  },
   "dependencies": {
-    "@neondatabase/serverless": "^0.10.4"
+    "@neondatabase/serverless": "^0.10.4",
+    "chess.js": "^1.4.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
   }
 }

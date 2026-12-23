@@ -46,7 +46,7 @@ async function listModels(id, p) {
   } catch { return []; }
 }
 
-module.exports = async (req, res) => {
+export default async function handler(req, res) {
   const url = new URL(req.url, 'http://localhost');
 
   if (url.searchParams.get('action') === 'models') {
@@ -135,5 +135,5 @@ module.exports = async (req, res) => {
     if (!res.headersSent) res.status(502).json({ error: { message: p.label + ' could not be reached.' } });
     else res.end();
   }
-};
-module.exports.config = { maxDuration: 60 };
+}
+export const config = { maxDuration: 60 };

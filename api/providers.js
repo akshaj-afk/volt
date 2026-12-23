@@ -8,6 +8,8 @@
    same provider. A failure caused by the model itself (400 or 404) does not spend the other keys.
    Key health is kept in memory, so it resets when the serverless instance restarts. */
 
+import { providerError } from '../lib/errors.js';
+
 const MAX_ATTEMPTS = 2;            // keys tried per request (the app already fails over between providers)
 const ATTEMPT_TIMEOUT_MS = 9000;   // time allowed for the provider to start answering
 
@@ -290,7 +292,7 @@ async function routeChat(p, req, res, body) {
     if (r.status === 400 || r.status === 404) break;  // the model is the problem, so other keys will not help
     markKeyFailure(k.id, r.status, r.retryAfterMs);
   }
-  return res.status(last?.status || 502).json({ error: upstreamMessage(last?.text || `${p.label} could not be reached.`) });
+  return res.status(last?.status || 502).json(providerError({ message: upstreamMessage(last?.text || `${p.label} could not be reached.`), status: last?.status || 0, provider: p.pid }));
 }
 
 /* AI Horde takes one prompt string and no chat messages, so the conversation is flattened into a transcript. */
@@ -338,7 +340,7 @@ async function routeHorde(p, res, body) {
       last = { status: 0, text: 'could not be reached' };
     }
   }
-  if (!submitted) return res.status(last?.status || 502).json({ error: upstreamMessage(last?.text || 'AI Horde could not be reached.') });
+  if (!submitted) return res.status(last?.status || 502).json(providerError({ message: upstreamMessage(last?.text || 'AI Horde could not be reached.'), status: last?.status || 0, provider: p.pid }));
 
   const started = Date.now();
   while (Date.now() - started < maxWait) {
@@ -348,7 +350,7 @@ async function routeHorde(p, res, body) {
       const r = await fetch(`https://aihorde.net/api/v2/generate/text/status/${submitted.id}`, { headers: { apikey: submitted.k.key }, signal: AbortSignal.timeout(10000) });
       st = await r.json();
     } catch { continue; }
-    if (st.faulted) return res.status(502).json({ error: 'The volunteer worker failed on this request. Try again, or pick another model.' });
+    if (st.faulted) return res.status(502).json(providerError({ message: 'The volunteer worker failed on this request. Try again, or pick another model.', status: 502, provider: p.pid }));
     if (st.done) {
       const text = st.generations?.[0]?.text || '';
       markKeySuccess(submitted.k.id);
@@ -360,7 +362,7 @@ async function routeHorde(p, res, body) {
       return res.end();
     }
   }
-  return res.status(504).json({ error: 'AI Horde took too long to answer. Try again, or pick another model.' });
+  return res.status(504).json(providerError({ message: 'AI Horde took too long to answer. Try again, or pick another model.', status: 504, code: 'timeout', retryable: true, provider: p.pid }));
 }
 
 function healthFor(p) {
