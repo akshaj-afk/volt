@@ -11,10 +11,28 @@
     }
   ],
   "rewrites": [
-    { "source": "/api/auth/send-code", "destination": "/api/auth?action=send-code" },
-    { "source": "/api/auth/verify", "destination": "/api/auth?action=verify" },
-    { "source": "/api/auth/signout", "destination": "/api/auth?action=signout" },
-    { "source": "/api/auth/github", "destination": "/api/auth?action=github" },
-    { "source": "/api/auth/github/callback", "destination": "/api/auth?action=github-callback" }
-  ]
+    {
+      "source": "/api/auth/send-code",
+      "destination": "/api/auth?action=send-code"
+    },
+    {
+      "source": "/api/auth/verify",
+      "destination": "/api/auth?action=verify"
+    },
+    {
+      "source": "/api/auth/signout",
+      "destination": "/api/auth?action=signout"
+    },
+    {
+      "source": "/api/auth/github",
+      "destination": "/api/auth?action=github"
+    },
+    {
+      "source": "/api/auth/github/callback",
+      "destination": "/api/auth?action=github-callback"
+    }
+  ],
+  "buildCommand": "npm run build",
+  "outputDirectory": ".",
+  "framework": null
 }
