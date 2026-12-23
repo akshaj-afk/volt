@@ -24,7 +24,8 @@ function streamerWith(engineChunks) {
   const sandbox = {
     console, toast: () => {}, TextEncoder, ReadableStream, Response, AbortController,
     navigator: { gpu: {} },
-    getWebLLMEngine: async () => fakeEngine
+    getWebLLMEngine: async () => fakeEngine,
+    webllmContextTokens: 4096
   };
   vm.createContext(sandbox);
   vm.runInContext(readFileSync(ROOT + 'harness.browser.js', 'utf8'), sandbox);
@@ -45,7 +46,7 @@ test('an engine failure reaches the user as an error line, not an empty reply', 
   const ctx = streamerWith([]);
   ctx.getWebLLMEngine = async () => { throw new Error('not enough GPU memory'); };
   const text = await ctx.webllmSSEResponse('webllm:auto', [], new AbortController().signal).text();
-  assert.match(text, /In-browser Qwen: not enough GPU memory/);
+  assert.match(text, /On this device: not enough GPU memory/);
 });
 
 test('the picker offers the automatic local model, and it sits with the other local models', () => {
@@ -68,4 +69,39 @@ test('keyless images try each free model, and the offline worker is registered',
 test('the picker lists the lightweight models, and the engine resolves each one by its key', () => {
   assert.match(html, /KeplerHarness\.local\.LITE_CHOICES\.map\(c => \(\{ group: 'Local', id: 'webllm:lite:' \+ c\.key/);
   assert.match(fnSource('getWebLLMEngine'), /resolveLiteChoice\(id\.slice\('webllm:lite:'\.length\)/);
+});
+
+test('the sidebar has a Local AI button that opens a panel with download and delete', () => {
+  assert.match(html, /id="navLocal"/);
+  assert.match(html, /id="localModelsPanel"/);
+  assert.match(html, /\$\('navLocal'\)\.addEventListener\('click'/);
+  assert.match(fnSource('deleteLocalModel'), /deleteModelAllInfoInCache\(modelId\)/);
+  assert.match(fnSource('deleteLocalModel'), /webllmEngine\.unload/);
+});
+
+test('the page uses the current WebLLM release from one shared loader', () => {
+  assert.match(html, /const WEBLLM_VERSION = '0\.2\.83'/);
+  assert.doesNotMatch(html, /web-llm@0\.2\.79/);
+  assert.match(fnSource('getWebLLMEngine'), /webllmLibrary\(\)/);
+});
+
+test('local replies are fitted to the model window before they are sent', () => {
+  const body = fnSource('webllmSSEResponse');
+  assert.ok(body.indexOf('fitLocalContext') < body.indexOf('chat.completions.create'));
+  assert.match(fnSource('getWebLLMEngine'), /webllmContextTokens = Number\(record\?\.overrides\?\.context_window_size\)/);
+});
+
+test('the Local AI panel manages Ollama on this computer: list, download with progress, delete, then refreshes the picker', () => {
+  assert.match(html, /id="ollamaList"/);
+  assert.match(html, /id="ollamaRefresh"/);
+  assert.match(fnSource('pullOllama'), /KeplerHarness\.ollama\.pullRequest|O\.pullRequest/);
+  assert.match(fnSource('pullOllama'), /parsePullLine/);
+  assert.match(fnSource('deleteOllama'), /O\.deleteRequest/);
+  assert.match(fnSource('pullOllama'), /loadProviderModels/);
+  assert.match(fnSource('deleteOllama'), /loadProviderModels/);
+});
+
+test('the page only talks to Ollama on localhost, and shows setup steps when it cannot reach it', () => {
+  assert.match(fnSource('ollamaBase'), /localhost\|127\\\.0\\\.0\\\.1/);
+  assert.match(fnSource('renderOllama'), /setupSteps/);
 });

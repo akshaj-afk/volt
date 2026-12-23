@@ -74,6 +74,22 @@ Legend: **Done** (implemented and tested), **Module** (pure logic written and te
 - Lightweight local models in the picker: Qwen3 4B, Qwen3 1.7B, Llama 3.2 3B, Llama 3.2 1B, Qwen3 0.6B and SmolLM2 360M
   (`LITE_CHOICES` in `lib/local-llm.js`). Each is matched to an exact WebLLM model ID at load time. If the pinned WebLLM
   version lacks one, the user is told to pick another model instead of a wrong one being loaded.
+- Local AI panel: a sidebar button opens the list of lightweight models, showing whether each is downloaded,
+  with Download and Delete. Delete uses WebLLM's own cache removal and unloads the model first if it is running.
+- WebLLM is pinned to 0.2.83 (the previous 0.2.79 pin was out of date). Errors from local models now begin
+  "On this device:" and name the actual failure.
+- Local model limits: WebLLM builds have a 4K-token context window, which must also hold the reply. Each request is
+  now fitted to that window (`fitLocalContext`): the system prompt and newest messages are kept, the oldest are dropped,
+  and the user is told when that happens. Replies are capped at 1,024 tokens.
+- Coding: the browser list now starts with Qwen2.5 Coder 7B and 3B (verified WebLLM IDs). All browser builds have a
+  4K window, so they suit single functions and short fixes. Larger coding work is directed to a PC server
+  (Ollama or LM Studio, with a larger context) through Settings → Local models, which already exists.
+- On this computer: the Local AI panel manages Ollama on the user's PC through its local API (`lib/ollama.js`):
+  it lists installed models, downloads the picks with a progress percentage, deletes them, and refreshes the model
+  picker. The page calls localhost directly, since a cloud server cannot reach the user's machine.
+- Not verified here: Ollama's API field names (`model` vs `name` in pull and delete; both are sent) and browser
+  access rules. Chrome may block a secure page from calling localhost, and Ollama must allow the site through
+  OLLAMA_ORIGINS. The panel shows these steps when the server cannot be reached.
 - Not yet tested: the page in a real browser. The integration tests cover the logic, not the layout or the event wiring.
 
 ## Function budget

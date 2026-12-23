@@ -3177,6 +3177,8 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
         <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Projects</span></button>
       <button class="nav-item" id="navLibrary" title="Library: files from your chats">
         <svg viewBox="0 0 24 24"><path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 14"/></svg><span>Library</span></button>
+      <button class="nav-item" id="navLocal" title="Use local AI models: download, use offline, or delete">
+        <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>Local AI</span></button>
       <button class="nav-item" id="navSkills" title="Skills">
         <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/></svg><span>Skills</span></button>
     </nav>
@@ -4207,10 +4209,17 @@ let webllmLib = null;
 let webllmEngine = null;
 let webllmId = null;
 let webllmNoticeShown = false;
+let webllmContextTokens = 4096;
+/* One loader for the WebLLM library, shared by the chat engine and the local-model panel. */
+const WEBLLM_VERSION = '0.2.83';
+async function webllmLibrary() {
+  if (!webllmLib) webllmLib = await import(`https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@${WEBLLM_VERSION}/+esm`);
+  return webllmLib;
+}
 async function getWebLLMEngine(id) {
-  if (!navigator.gpu) throw new Error('This browser has no WebGPU, which in-browser Qwen needs. Use a recent Chrome or Edge on a computer.');
+  if (!navigator.gpu) throw new Error('This browser has no WebGPU, so local models cannot run. Use a recent Chrome or Edge on a computer.');
   if (webllmEngine && webllmId === id) return webllmEngine;
-  if (!webllmLib) webllmLib = await import('https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.79/+esm');
+  await webllmLibrary();
   /* 'webllm:auto' picks the largest model in WebLLM's list that fits this device's memory cap. */
   const lite = id.startsWith('webllm:lite:');
   const modelId = id === 'webllm:auto'
@@ -4226,6 +4235,8 @@ async function getWebLLMEngine(id) {
   const room = KeplerHarness.local.storageCheck({ quota: est.quota, usage: est.usage, neededMB: pick?.vram_required_MB || 0 });
   if (!room.ok) throw new Error(`not enough browser storage for this model (about ${Math.round(pick?.vram_required_MB || 0)} MB needed, ${room.freeMB} MB free)`);
   if (!webllmNoticeShown) { webllmNoticeShown = true; toast('Loading the in-browser model. The first run downloads it and can take a few minutes.'); }
+  const record = webllmLib.prebuiltAppConfig.model_list.find(m => m.model_id === modelId);
+  webllmContextTokens = Number(record?.overrides?.context_window_size) || 4096;
   webllmEngine = await webllmLib.CreateMLCEngine(modelId, {
     initProgressCallback: p => { if (p?.text && /Loading|Fetching/i.test(p.text)) $('statusNote') && ($('statusNote').textContent = p.text); }
   });
@@ -4246,7 +4257,9 @@ function webllmSSEResponse(id, messages, signal) {
       signal.addEventListener('abort', () => { try { webllmEngine?.interruptGenerate?.(); } catch {} });
       try {
         const engine = await getWebLLMEngine(id);
-        const chunks = await engine.chat.completions.create({ messages: plain, stream: true, max_tokens: 1024 });
+        const fitted = KeplerHarness.local.fitLocalContext(plain, { contextTokens: webllmContextTokens, replyTokens: 1024 });
+        if (fitted.trimmed) toast('This local model has a short memory (about 4,000 tokens). Older messages were left out to fit.');
+        const chunks = await engine.chat.completions.create({ messages: fitted.messages, stream: true, max_tokens: 1024 });
         for await (const chunk of chunks) {
           if (signal.aborted) break;
           emit(splitter.push(chunk.choices?.[0]?.delta?.content || ''));
@@ -4254,7 +4267,7 @@ function webllmSSEResponse(id, messages, signal) {
         emit(splitter.end());
         controller.enqueue(enc.encode(KeplerHarness.local.SSE_DONE));
       } catch (err) {
-        controller.enqueue(enc.encode(`data: ${JSON.stringify({ error: { message: 'In-browser Qwen: ' + (err?.message || err) } })}\n\n`));
+        controller.enqueue(enc.encode(`data: ${JSON.stringify({ error: { message: 'On this device: ' + (err?.message || err) } })}\n\n`));
       }
       controller.close();
     }
@@ -11214,6 +11227,172 @@ $('navSearch').addEventListener('click', () => { setNavCollapsed(false); focusCh
 $('navSkills').addEventListener('click', () => { setNavCollapsed(false); setTimeout(() => togglePopover(true), 0); });
 $('navProjects').addEventListener('click', () => { setNavCollapsed(false); showProjects('__all__'); });
 
+/* ============================ LOCAL AI MODELS PANEL ============================ */
+async function renderLocalModels() {
+  const list = $('lmList');
+  const storage = $('lmStorage');
+  list.innerHTML = '<div class="lm-meta">Checking this device…</div>';
+  if (!navigator.gpu) {
+    list.innerHTML = '<div class="lm-meta">This browser cannot run local models (no WebGPU). Use Chrome or Edge on a computer.</div>';
+  }
+  let lib = null;
+  try { lib = navigator.gpu ? await webllmLibrary() : null; } catch { lib = null; }
+  if (navigator.storage && navigator.storage.estimate) {
+    const est = await navigator.storage.estimate();
+    const gb = n => (Number(n || 0) / 1073741824).toFixed(2);
+    storage.textContent = `Browser storage used: ${gb(est.usage)} GB of ${gb(est.quota)} GB.`;
+  }
+  const modelList = lib ? lib.prebuiltAppConfig.model_list : [];
+  const rows = await Promise.all(KeplerHarness.local.LITE_CHOICES.map(async c => {
+    const modelId = KeplerHarness.local.resolveLiteChoice(c.key, modelList);
+    const cached = !!(modelId && lib && await lib.hasModelInCache(modelId).catch(() => false));
+    return { c, modelId, status: KeplerHarness.local.liteModelStatus({ modelId, cached }) };
+  }));
+  list.innerHTML = rows.map(({ c, status }) => {
+    const action = status.state === 'downloaded'
+      ? `<button type="button" class="lm-btn danger" data-lm-delete="${c.key}">Delete</button>`
+      : status.state === 'not-downloaded'
+        ? `<button type="button" class="lm-btn" data-lm-download="${c.key}">Download</button>`
+        : '';
+    return `<div class="lm-row"><div><div class="lm-name">${esc(c.name)}</div>`
+      + `<div class="lm-meta">${esc(c.size)} · ${esc(c.note)} · ${esc(status.label)}</div></div>${action}</div>`;
+  }).join('');
+}
+
+async function downloadLocalModel(key, button) {
+  button.disabled = true;
+  button.textContent = 'Downloading…';
+  try {
+    const engine = await getWebLLMEngine('webllm:lite:' + key);
+    await engine.unload?.();   // keep the cached files, free the graphics memory
+    webllmEngine = null;
+    webllmId = null;
+    toast('Model downloaded. It now works offline.');
+  } catch (err) {
+    toast('Download failed: ' + (err?.message || err));
+  }
+  await renderLocalModels();
+}
+
+async function deleteLocalModel(key) {
+  const choice = KeplerHarness.local.LITE_CHOICES.find(c => c.key === key);
+  if (!choice || !confirm(`Delete ${choice.name} from this device? You will need to download it again to use it.`)) return;
+  const lib = await webllmLibrary();
+  const modelId = KeplerHarness.local.resolveLiteChoice(key, lib.prebuiltAppConfig.model_list);
+  if (webllmId === 'webllm:lite:' + key && webllmEngine) {
+    try { await webllmEngine.unload?.(); } catch { /* already stopped */ }
+    webllmEngine = null;
+    webllmId = null;
+  }
+  try {
+    await lib.deleteModelAllInfoInCache(modelId);
+    toast(`${choice.name} deleted from this device.`);
+  } catch (err) {
+    toast('Could not delete it: ' + (err?.message || err));
+  }
+  await renderLocalModels();
+}
+
+/* ---- Ollama on this computer: list, download and delete through its local API ---- */
+function ollamaBase() {
+  return (prefs.localBase && /localhost|127\.0\.0\.1/.test(prefs.localBase)) ? prefs.localBase : KeplerHarness.ollama.OLLAMA_DEFAULT;
+}
+const ollamaSafe = name => name.replace(/[^a-z0-9]/gi, '-');
+async function renderOllama() {
+  const O = KeplerHarness.ollama;
+  const base = ollamaBase();
+  let installed = null;
+  try {
+    const { url, init } = O.tagsRequest(base);
+    const r = await fetch(url, { ...init, signal: AbortSignal.timeout(3000) });
+    if (!r.ok) throw new Error('status ' + r.status);
+    installed = O.installedNames(await r.json());
+  } catch { installed = null; }
+  if (installed === null) {
+    $('ollamaStatus').innerHTML = '<p class="lm-note">Ollama is not running on this computer, or this site is not allowed to reach it.</p>'
+      + '<ol class="lm-steps">' + O.setupSteps(base).map(s => `<li>${esc(s)}</li>`).join('') + '</ol>';
+    $('ollamaList').innerHTML = '';
+    return;
+  }
+  $('ollamaStatus').innerHTML = `<p class="lm-note">Ollama is running. ${installed.length} model(s) are on this computer.</p>`;
+  $('ollamaList').innerHTML = O.OLLAMA_PICKS.map(p => {
+    const has = O.isInstalled(p.name, installed);
+    const action = has
+      ? `<button type="button" class="lm-btn danger" data-ol-delete="${esc(p.name)}">Delete</button>`
+      : `<button type="button" class="lm-btn" data-ol-pull="${esc(p.name)}">Download</button>`;
+    return `<div class="lm-row"><div><div class="lm-name">${esc(p.label)}</div>`
+      + `<div class="lm-meta">${esc(p.size)} · ${esc(p.note)} · ${has ? 'Installed' : 'Not installed'}</div>`
+      + `<div class="lm-meta" id="ol-prog-${ollamaSafe(p.name)}"></div></div>${action}</div>`;
+  }).join('');
+}
+async function pullOllama(name, button) {
+  const O = KeplerHarness.ollama;
+  button.disabled = true;
+  button.textContent = 'Downloading…';
+  const progress = document.getElementById('ol-prog-' + ollamaSafe(name));
+  try {
+    const { url, init } = O.pullRequest(ollamaBase(), name);
+    const r = await fetch(url, init);
+    if (!r.ok || !r.body) throw new Error('status ' + r.status);
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '', finished = false;
+    while (!finished) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) !== -1) {
+        const line = buf.slice(0, nl);
+        buf = buf.slice(nl + 1);
+        const p = O.parsePullLine(line);
+        if (!p) continue;
+        if (p.error) throw new Error(p.error);
+        if (progress && p.percent != null) progress.textContent = p.percent + '%';
+        if (p.done) { finished = true; break; }
+      }
+    }
+    toast(`${name} is ready on this computer.`);
+  } catch (err) {
+    toast('Download failed: ' + (err?.message || err));
+  }
+  await renderOllama();
+  loadProviderModels().catch(() => {});
+}
+async function deleteOllama(name) {
+  const O = KeplerHarness.ollama;
+  if (!confirm(`Delete ${name} from this computer? You will need to download it again to use it.`)) return;
+  try {
+    const { url, init } = O.deleteRequest(ollamaBase(), name);
+    const r = await fetch(url, init);
+    if (!r.ok) throw new Error('status ' + r.status);
+    toast(`${name} deleted from this computer.`);
+  } catch (err) {
+    toast('Could not delete it: ' + (err?.message || err));
+  }
+  await renderOllama();
+  loadProviderModels().catch(() => {});
+}
+$('ollamaRefresh').addEventListener('click', () => renderOllama());
+$('ollamaList').addEventListener('click', e => {
+  const pull = e.target.closest('[data-ol-pull]');
+  const del = e.target.closest('[data-ol-delete]');
+  if (pull) pullOllama(pull.dataset.olPull, pull);
+  if (del) deleteOllama(del.dataset.olDelete);
+});
+
+function openLocalModels() { $('localModelsPanel').hidden = false; renderLocalModels(); renderOllama(); }
+function closeLocalModels() { $('localModelsPanel').hidden = true; }
+$('navLocal').addEventListener('click', () => { setNavCollapsed(false); openLocalModels(); });
+$('lmClose').addEventListener('click', closeLocalModels);
+$('localModelsPanel').addEventListener('click', e => { if (e.target.id === 'localModelsPanel') closeLocalModels(); });
+$('lmList').addEventListener('click', e => {
+  const dl = e.target.closest('[data-lm-download]');
+  const del = e.target.closest('[data-lm-delete]');
+  if (dl) downloadLocalModel(dl.dataset.lmDownload, dl);
+  if (del) deleteLocalModel(del.dataset.lmDelete);
+});
+
 /* ============================ ACCOUNT (email sign-in) ============================ */
 var pulled = false;
 var syncTimer = null;
@@ -13117,6 +13296,36 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && voice.acti
     if (e.target.closest('[data-err-models]')) { e.stopPropagation(); openModelMenu(); }
   }, true);
 </script>
+<div class="lm-overlay" id="localModelsPanel" hidden>
+  <div class="lm-box" role="dialog" aria-modal="true" aria-labelledby="lmTitle">
+    <div class="lm-head"><h3 id="lmTitle">Local AI models</h3><button type="button" class="lm-close" id="lmClose" aria-label="Close">×</button></div>
+    <p class="lm-note">These run on this device in your browser, once downloaded. They work offline after that. Chrome or Edge on a computer with a graphics card is needed.</p>
+    <p class="lm-note"><b>For coding:</b> the browser models have a 4K-token window, which is enough for a single function or a short fix, not a whole project. For bigger coding work, run a model on your PC with a larger window, such as Qwen2.5 Coder 7B or 14B in Ollama or LM Studio (raise its context length to 16K or more). Then point Settings → Local models at that server.</p>
+    <p class="lm-storage" id="lmStorage"></p>
+    <div class="lm-list" id="lmList"></div>
+    <h4 class="lm-sub">On this computer (Ollama)</h4>
+    <div id="ollamaStatus"></div>
+    <div class="lm-list" id="ollamaList"></div>
+    <button type="button" class="lm-btn" id="ollamaRefresh" style="margin-top:8px">Refresh</button>
+  </div>
+</div>
+<style>
+  .lm-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:1000}
+  .lm-overlay[hidden]{display:none}
+  .lm-box{background:var(--surface,#fff);color:var(--text,#111);border-radius:14px;width:min(560px,92vw);max-height:84vh;overflow:auto;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+  .lm-head{display:flex;justify-content:space-between;align-items:center}
+  .lm-head h3{margin:0;font-size:18px}
+  .lm-close{background:none;border:0;font-size:24px;cursor:pointer;color:inherit}
+  .lm-note,.lm-storage{font-size:13px;opacity:.8;margin:8px 0}
+  .lm-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid rgba(127,127,127,.25)}
+  .lm-name{font-weight:600}
+  .lm-meta{font-size:12px;opacity:.75}
+  .lm-btn{padding:6px 12px;border-radius:8px;border:1px solid rgba(127,127,127,.5);background:none;cursor:pointer;color:inherit;white-space:nowrap}
+  .lm-btn.danger{border-color:#c0392b;color:#c0392b}
+  .lm-btn:disabled{opacity:.5;cursor:default}
+  .lm-sub{margin:16px 0 4px;font-size:14px}
+  .lm-steps{font-size:13px;padding-left:20px;margin:6px 0}
+</style>
 <script>
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});

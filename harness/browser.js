@@ -6,5 +6,6 @@ import * as format from '../lib/format.js';
 import * as imagePrompt from '../lib/image-prompt.js';
 import * as local from '../lib/local-llm.js';
 import * as swPolicy from '../lib/sw-policy.js';
+import * as ollama from '../lib/ollama.js';
 
-globalThis.KeplerHarness = Object.freeze({ memory, chess, format, imagePrompt, local, swPolicy, version: 4 });
+globalThis.KeplerHarness = Object.freeze({ memory, chess, format, imagePrompt, local, swPolicy, ollama, version: 5 });
