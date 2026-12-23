@@ -3,5 +3,6 @@
 import * as memory from '../lib/memory.js';
 import * as chess from '../lib/chess-state.js';
 import * as format from '../lib/format.js';
+import * as imagePrompt from '../lib/image-prompt.js';
 
-globalThis.KeplerHarness = Object.freeze({ memory, chess, format, version: 2 });
+globalThis.KeplerHarness = Object.freeze({ memory, chess, format, imagePrompt, version: 3 });

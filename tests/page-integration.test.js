@@ -144,6 +144,11 @@ test('the page renders chemistry with subscripts and hides the markers', () => {
   assert.equal(shown, 'Water is H<sub>2</sub>O.');
 });
 
+test('image requests are refined before any provider is called', () => {
+  const body = fnSource('fillImageMessage');
+  assert.ok(body.indexOf('refineImagePrompt') < body.indexOf("fetch('/api/pollinations_chat?op=image'"));
+});
+
 test('the page still contains the wiring the tests depend on', () => {
   assert.match(html, /<script src="\/harness\.browser\.js"><\/script>/);
   assert.ok(html.indexOf('/harness.browser.js') < html.indexOf('let prefs = JSON.parse'));

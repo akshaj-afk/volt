@@ -3905,6 +3905,81 @@
     return formatChemistry(stripMarkers(text));
   }
 
+  // lib/image-prompt.js
+  var image_prompt_exports = {};
+  __export(image_prompt_exports, {
+    TOPICS: () => TOPICS,
+    levenshtein: () => levenshtein,
+    refineImagePrompt: () => refineImagePrompt
+  });
+  var TOPICS = [
+    {
+      name: "Hall-H\xE9roult process",
+      terms: ["hall", "heroult", "process"],
+      visual: "scientific cutaway diagram of an aluminium electrolysis cell for the Hall-H\xE9roult process: a steel shell lined with carbon, carbon anodes hanging into a bath of molten cryolite, a pool of molten aluminium on the carbon cathode floor, alumina being fed in, direct current arrows, clean flat labelled textbook illustration"
+    },
+    {
+      name: "Haber process",
+      terms: ["haber", "process"],
+      visual: "scientific diagram of the Haber process: a high-pressure reactor with an iron catalyst bed, nitrogen and hydrogen gas in, ammonia gas out, labelled, clean textbook illustration"
+    },
+    {
+      name: "Contact process",
+      terms: ["contact", "process"],
+      visual: "scientific flow diagram of the Contact process for sulfuric acid: sulfur burner, catalytic converter with vanadium pentoxide, absorption tower, labelled, clean textbook illustration"
+    },
+    {
+      name: "electrolysis",
+      terms: ["electrolysis"],
+      visual: "scientific diagram of an electrolysis cell: a beaker of electrolyte, two electrodes connected to a battery, ions moving toward each electrode, gas bubbles forming, labelled, clean textbook illustration"
+    },
+    {
+      name: "photosynthesis",
+      terms: ["photosynthesis"],
+      visual: "scientific diagram of photosynthesis in a leaf cell: chloroplast, sunlight, water and carbon dioxide in, glucose and oxygen out, labelled, clean textbook illustration"
+    }
+  ];
+  function levenshtein(a, b) {
+    const m = a.length, n = b.length;
+    let prev = Array.from({ length: n + 1 }, (_, j) => j);
+    for (let i = 1; i <= m; i++) {
+      const cur = [i];
+      for (let j = 1; j <= n; j++) {
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      prev = cur;
+    }
+    return prev[n];
+  }
+  function matchWord(term, words) {
+    const allowed = term.length >= 8 ? 2 : 1;
+    let best = null;
+    for (const w of words) {
+      const d = levenshtein(term, w);
+      if (d <= allowed && (!best || d < best.d)) best = { word: w, d };
+    }
+    return best;
+  }
+  var REQUEST_LEAD = /^\s*(?:please\s+|can you\s+|could you\s+)?(?:(?:make|create|generate|draw|paint|render|design|give me|produce)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:image|picture|photo|illustration|drawing|painting|artwork|diagram)s?\s+(?:of|showing|about|with|for)\s+|(?:draw|paint)\s+(?:me\s+)?(?:an?\s+|the\s+))/i;
+  function refineImagePrompt(raw) {
+    const original = String(raw || "").replace(/\s+/g, " ").trim();
+    const subject = original.replace(REQUEST_LEAD, "").replace(/[.?!]+$/, "").trim() || original;
+    const words = subject.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter(Boolean);
+    for (const topic of TOPICS) {
+      const hits = topic.terms.map((t) => matchWord(t, words));
+      if (hits.every(Boolean)) {
+        const corrections = hits.filter((h, i) => h.word !== topic.terms[i]).map((h) => h.word);
+        return {
+          prompt: topic.visual,
+          topic: topic.name,
+          corrections: [...new Set(corrections)],
+          note: `Read "${subject}" as the ${topic.name}.`
+        };
+      }
+    }
+    return { prompt: subject, topic: null, corrections: [], note: "" };
+  }
+
   // harness/browser.js
-  globalThis.KeplerHarness = Object.freeze({ memory: memory_exports, chess: chess_state_exports, format: format_exports, version: 2 });
+  globalThis.KeplerHarness = Object.freeze({ memory: memory_exports, chess: chess_state_exports, format: format_exports, imagePrompt: image_prompt_exports, version: 3 });
 })();

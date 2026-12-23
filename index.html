@@ -9036,6 +9036,12 @@ function loadImageOk(url, ms) {
    4. Pollinations without a key. Last resort only: the anonymous tier can add a watermark.
    If all four fail and Puter is not signed in, the reply asks for a Puter sign-in. */
 async function fillImageMessage(assistantMsg, prompt) {
+  /* Request words are removed, misspelt technical terms are corrected, and known topics are described in full. */
+  const refined = globalThis.KeplerHarness?.imagePrompt?.refineImagePrompt(prompt);
+  if (refined) {
+    if (refined.note) toast(refined.note);
+    prompt = refined.prompt;
+  }
   const attempts = [];
   const setImage = src => { assistantMsg.genImage = src; assistantMsg.content = ''; };
   const withTimeout = ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c; };
