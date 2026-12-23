@@ -1,0 +1,9 @@
+# Sign-in used to be six separate functions under api/auth/. They are now one file, api/auth.js.
+# If an older copy of the repo still has these files (for example, the zip was copied over it),
+# they are excluded here so they are not deployed as extra serverless functions.
+api/auth/verify.js
+api/auth/send-code.js
+api/auth/signout.js
+api/auth/data.js
+api/auth/github.js
+api/auth/github/callback.js

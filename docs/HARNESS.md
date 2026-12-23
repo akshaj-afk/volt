@@ -57,3 +57,5 @@ Legend: **Done** (implemented and tested), **Module** (pure logic written and te
 
 ## Function budget
 Ten of twelve functions are in use. Two are free. See README for the table.
+
+If a deployment reports more than 12 functions, the usual cause is old files left in the repo. Delete the `api/auth/` folder, or rely on `.vercelignore`, which excludes the six retired sign-in files by name.

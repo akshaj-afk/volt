@@ -17,7 +17,12 @@ function walk(dir) {
   });
 }
 
-const apiFiles = walk(join(ROOT, 'api')).filter(f => FUNCTION_EXT.test(f));
+// Files Vercel would deploy as functions: api/ files, minus anything listed in .vercelignore.
+const ignoredPaths = new Set(readFileSync(join(ROOT, '.vercelignore'), 'utf8')
+  .split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#')));
+const apiFiles = walk(join(ROOT, 'api'))
+  .filter(f => FUNCTION_EXT.test(f))
+  .filter(f => !ignoredPaths.has(relative(ROOT, f).replace(/\\/g, '/')));
 const vercel = JSON.parse(readFileSync(join(ROOT, 'vercel.json'), 'utf8'));
 
 test(`the project has at most ${FUNCTION_LIMIT} serverless functions`, () => {
@@ -51,4 +56,14 @@ test('every auth rewrite points at a real action in api/auth.js', () => {
     if (!action) continue;
     assert.ok(src.includes(`case '${action}':`), `no case for action "${action}" (from ${r.source})`);
   }
+});
+
+test('no retired sign-in function is left where Vercel would deploy it', () => {
+  const retired = ['verify', 'send-code', 'signout', 'data', 'github', 'github/callback']
+    .map(p => `api/auth/${p}.js`);
+  const ignored = readFileSync(join(ROOT, '.vercelignore'), 'utf8');
+  for (const file of retired) {
+    assert.ok(ignored.split('\n').includes(file), `${file} is not listed in .vercelignore`);
+  }
+  for (const file of retired) assert.ok(!apiFiles.some(f => relative(ROOT, f).replace(/\\/g, '/') === file));
 });
