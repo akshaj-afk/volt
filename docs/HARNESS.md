@@ -90,6 +90,10 @@ Legend: **Done** (implemented and tested), **Module** (pure logic written and te
 - Not verified here: Ollama's API field names (`model` vs `name` in pull and delete; both are sent) and browser
   access rules. Chrome may block a secure page from calling localhost, and Ollama must allow the site through
   OLLAMA_ORIGINS. The panel shows these steps when the server cannot be reached.
+- Start-up check: `tests/page-load.test.js` runs the whole page in a DOM simulator with no network, and fails if the page
+  script throws or the model picker does not build. It caught a bug where the Local AI panel's markup sat below the main
+  script, so its listeners stopped the script and hid Auto. The panel now comes before the script, and its listeners
+  are null-safe.
 - Not yet tested: the page in a real browser. The integration tests cover the logic, not the layout or the event wiring.
 
 ## Function budget

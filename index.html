@@ -3720,6 +3720,36 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
 </div>
 
 <button type="button" class="gui-exit" id="guiExit" title="Switch back to the chat interface">GUI</button>
+<div class="lm-overlay" id="localModelsPanel" hidden>
+  <div class="lm-box" role="dialog" aria-modal="true" aria-labelledby="lmTitle">
+    <div class="lm-head"><h3 id="lmTitle">Local AI models</h3><button type="button" class="lm-close" id="lmClose" aria-label="Close">×</button></div>
+    <p class="lm-note">These run on this device in your browser, once downloaded. They work offline after that. Chrome or Edge on a computer with a graphics card is needed.</p>
+    <p class="lm-note"><b>For coding:</b> the browser models have a 4K-token window, which is enough for a single function or a short fix, not a whole project. For bigger coding work, run a model on your PC with a larger window, such as Qwen2.5 Coder 7B or 14B in Ollama or LM Studio (raise its context length to 16K or more). Then point Settings → Local models at that server.</p>
+    <p class="lm-storage" id="lmStorage"></p>
+    <div class="lm-list" id="lmList"></div>
+    <h4 class="lm-sub">On this computer (Ollama)</h4>
+    <div id="ollamaStatus"></div>
+    <div class="lm-list" id="ollamaList"></div>
+    <button type="button" class="lm-btn" id="ollamaRefresh" style="margin-top:8px">Refresh</button>
+  </div>
+</div>
+<style>
+  .lm-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:1000}
+  .lm-overlay[hidden]{display:none}
+  .lm-box{background:var(--surface,#fff);color:var(--text,#111);border-radius:14px;width:min(560px,92vw);max-height:84vh;overflow:auto;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+  .lm-head{display:flex;justify-content:space-between;align-items:center}
+  .lm-head h3{margin:0;font-size:18px}
+  .lm-close{background:none;border:0;font-size:24px;cursor:pointer;color:inherit}
+  .lm-note,.lm-storage{font-size:13px;opacity:.8;margin:8px 0}
+  .lm-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid rgba(127,127,127,.25)}
+  .lm-name{font-weight:600}
+  .lm-meta{font-size:12px;opacity:.75}
+  .lm-btn{padding:6px 12px;border-radius:8px;border:1px solid rgba(127,127,127,.5);background:none;cursor:pointer;color:inherit;white-space:nowrap}
+  .lm-btn.danger{border-color:#c0392b;color:#c0392b}
+  .lm-btn:disabled{opacity:.5;cursor:default}
+  .lm-sub{margin:16px 0 4px;font-size:14px}
+  .lm-steps{font-size:13px;padding-left:20px;margin:6px 0}
+</style>
 <script src="/harness.browser.js"></script>
 <script>
 /* The OpenRouter key is NOT in this file. It lives in Vercel as
@@ -11373,8 +11403,8 @@ async function deleteOllama(name) {
   await renderOllama();
   loadProviderModels().catch(() => {});
 }
-$('ollamaRefresh').addEventListener('click', () => renderOllama());
-$('ollamaList').addEventListener('click', e => {
+$('ollamaRefresh')?.addEventListener('click', () => renderOllama());
+$('ollamaList')?.addEventListener('click', e => {
   const pull = e.target.closest('[data-ol-pull]');
   const del = e.target.closest('[data-ol-delete]');
   if (pull) pullOllama(pull.dataset.olPull, pull);
@@ -11383,10 +11413,10 @@ $('ollamaList').addEventListener('click', e => {
 
 function openLocalModels() { $('localModelsPanel').hidden = false; renderLocalModels(); renderOllama(); }
 function closeLocalModels() { $('localModelsPanel').hidden = true; }
-$('navLocal').addEventListener('click', () => { setNavCollapsed(false); openLocalModels(); });
-$('lmClose').addEventListener('click', closeLocalModels);
-$('localModelsPanel').addEventListener('click', e => { if (e.target.id === 'localModelsPanel') closeLocalModels(); });
-$('lmList').addEventListener('click', e => {
+$('navLocal')?.addEventListener('click', () => { setNavCollapsed(false); openLocalModels(); });
+$('lmClose')?.addEventListener('click', closeLocalModels);
+$('localModelsPanel')?.addEventListener('click', e => { if (e.target.id === 'localModelsPanel') closeLocalModels(); });
+$('lmList')?.addEventListener('click', e => {
   const dl = e.target.closest('[data-lm-download]');
   const del = e.target.closest('[data-lm-delete]');
   if (dl) downloadLocalModel(dl.dataset.lmDownload, dl);
@@ -13296,36 +13326,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && voice.acti
     if (e.target.closest('[data-err-models]')) { e.stopPropagation(); openModelMenu(); }
   }, true);
 </script>
-<div class="lm-overlay" id="localModelsPanel" hidden>
-  <div class="lm-box" role="dialog" aria-modal="true" aria-labelledby="lmTitle">
-    <div class="lm-head"><h3 id="lmTitle">Local AI models</h3><button type="button" class="lm-close" id="lmClose" aria-label="Close">×</button></div>
-    <p class="lm-note">These run on this device in your browser, once downloaded. They work offline after that. Chrome or Edge on a computer with a graphics card is needed.</p>
-    <p class="lm-note"><b>For coding:</b> the browser models have a 4K-token window, which is enough for a single function or a short fix, not a whole project. For bigger coding work, run a model on your PC with a larger window, such as Qwen2.5 Coder 7B or 14B in Ollama or LM Studio (raise its context length to 16K or more). Then point Settings → Local models at that server.</p>
-    <p class="lm-storage" id="lmStorage"></p>
-    <div class="lm-list" id="lmList"></div>
-    <h4 class="lm-sub">On this computer (Ollama)</h4>
-    <div id="ollamaStatus"></div>
-    <div class="lm-list" id="ollamaList"></div>
-    <button type="button" class="lm-btn" id="ollamaRefresh" style="margin-top:8px">Refresh</button>
-  </div>
-</div>
-<style>
-  .lm-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:1000}
-  .lm-overlay[hidden]{display:none}
-  .lm-box{background:var(--surface,#fff);color:var(--text,#111);border-radius:14px;width:min(560px,92vw);max-height:84vh;overflow:auto;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
-  .lm-head{display:flex;justify-content:space-between;align-items:center}
-  .lm-head h3{margin:0;font-size:18px}
-  .lm-close{background:none;border:0;font-size:24px;cursor:pointer;color:inherit}
-  .lm-note,.lm-storage{font-size:13px;opacity:.8;margin:8px 0}
-  .lm-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid rgba(127,127,127,.25)}
-  .lm-name{font-weight:600}
-  .lm-meta{font-size:12px;opacity:.75}
-  .lm-btn{padding:6px 12px;border-radius:8px;border:1px solid rgba(127,127,127,.5);background:none;cursor:pointer;color:inherit;white-space:nowrap}
-  .lm-btn.danger{border-color:#c0392b;color:#c0392b}
-  .lm-btn:disabled{opacity:.5;cursor:default}
-  .lm-sub{margin:16px 0 4px;font-size:14px}
-  .lm-steps{font-size:13px;padding-left:20px;margin:6px 0}
-</style>
+
 <script>
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});

@@ -74,7 +74,7 @@ test('the picker lists the lightweight models, and the engine resolves each one 
 test('the sidebar has a Local AI button that opens a panel with download and delete', () => {
   assert.match(html, /id="navLocal"/);
   assert.match(html, /id="localModelsPanel"/);
-  assert.match(html, /\$\('navLocal'\)\.addEventListener\('click'/);
+  assert.match(html, /\$\('navLocal'\)\?\.addEventListener\('click'/);
   assert.match(fnSource('deleteLocalModel'), /deleteModelAllInfoInCache\(modelId\)/);
   assert.match(fnSource('deleteLocalModel'), /webllmEngine\.unload/);
 });
