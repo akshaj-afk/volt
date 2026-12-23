@@ -17757,14 +17757,25 @@ function drawSnow(t) {
       const xi = Math.max(0, Math.min(snowW - 1, Math.floor(f.x)));
       const ground = boxTop - (snowHeights[xi] || 0);
       if (f.y >= ground) {
-        const deposit = 2.4 + Math.random() * 2.2;
-        for (let d = -4; d <= 4; d++) {
+        const deposit = 1.6 + Math.random() * 1.2;
+        for (let d = -8; d <= 8; d++) {
           const nx = xi + d;
           if (nx >= 0 && nx < snowW) {
-            const falloff = 1 - Math.abs(d) / 5;
-            snowHeights[nx] = Math.min(36, (snowHeights[nx] || 0) + deposit * falloff);
+            const falloff = Math.exp(-(d * d) / 18);
+            snowHeights[nx] = Math.min(32, (snowHeights[nx] || 0) + deposit * falloff);
           }
         }
+        // Smooth the whole layer so it stays even
+        const smoothed = new Float32Array(snowW);
+        for (let i = 0; i < snowW; i++) {
+          let sum = 0, n = 0;
+          for (let k = -6; k <= 6; k++) {
+            const j = i + k;
+            if (j >= 0 && j < snowW) { sum += snowHeights[j]; n++; }
+          }
+          smoothed[i] = sum / n;
+        }
+        for (let i = 0; i < snowW; i++) snowHeights[i] = smoothed[i];
         landed = true;
       }
     } else if (f.y > snowH + 6) {
