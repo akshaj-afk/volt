@@ -35,6 +35,7 @@ Public URLs did not change. The five sign-in paths are rewritten in `vercel.json
 | `agent-runtime.js` | Bounded tool runtime: validated arguments, step limits, timeouts, confirmation for risky tools, cancellation, and a check that success claims have tool evidence |
 | `errors.js` | One error shape for provider proxies: message, code, retryable, provider |
 | `harness/browser.js` → `harness.browser.js` | Browser bundle of `memory.js` and `chess-state.js`, loaded by `index.html`. Rebuild with `npm run build:browser` |
+| `format.js` | Display helpers: chemical formulas get subscripts and superscripts, and hidden `[volt-…]` markers are removed before rendering |
 | `store.js`, `auth.js`, `github-session.js`, `email-template.js` | Storage, sessions and email, unchanged |
 
 ## Tests

@@ -53,6 +53,8 @@ Legend: **Done** (implemented and tested), **Module** (pure logic written and te
   which the page loads as a classic script. Run `npm run build:browser` after editing `lib/`. The test suite fails
   if the committed bundle is stale.
 - `tests/page-integration.test.js` runs the page's own chess and memory functions, copied out of `index.html`, against the bundle.
+- `lib/format.js` (in the bundle as `KeplerHarness.format`) formats chemistry and strips hidden markers before a reply is rendered.
+- Saved game records are only sent to the model in chats that have ever mentioned a game.
 - Not yet tested: the page in a real browser. The integration tests cover the logic, not the layout or the event wiring.
 
 ## Function budget

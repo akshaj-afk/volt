@@ -3855,6 +3855,56 @@
     return replayPath(active, path, now);
   }
 
+  // lib/format.js
+  var format_exports = {};
+  __export(format_exports, {
+    formatChemistry: () => formatChemistry,
+    looksLikeFormula: () => looksLikeFormula,
+    prepareForDisplay: () => prepareForDisplay,
+    stripMarkers: () => stripMarkers
+  });
+  var ELEMENTS = new Set("H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og".split(" "));
+  var PROTECTED = /(```[\s\S]*?```|`[^`\n]*`|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|https?:\/\/\S+|<[^>]+>)/g;
+  var FORMULA = /(?<![A-Za-z0-9])((?:[A-Z][a-z]?\d*)+)(\d*[+-])?(?![A-Za-z0-9])/g;
+  function looksLikeFormula(token, charge) {
+    const groups = [...token.matchAll(/([A-Z][a-z]?)(\d*)/g)];
+    if (!groups.length || groups.some((g) => !ELEMENTS.has(g[1]))) return false;
+    const hasCount = groups.some((g) => g[2]);
+    return hasCount || !!charge || groups.length > 1;
+  }
+  function formatChemistry(text) {
+    const s = String(text || "").replace(/\^(\d*[+-])(?![A-Za-z0-9])/g, (_, c) => `<sup>${c.replace("-", "&minus;")}</sup>`);
+    let out = "";
+    let last = 0;
+    for (const m of s.matchAll(PROTECTED)) {
+      out += formatPlain(s.slice(last, m.index));
+      out += m[0];
+      last = m.index + m[0].length;
+    }
+    return out + formatPlain(s.slice(last));
+  }
+  function formatPlain(chunk) {
+    return chunk.replace(FORMULA, (whole, token, charge) => {
+      if (!looksLikeFormula(token, charge)) return whole;
+      if (charge && /^[A-Z][a-z]?\d*$/.test(token)) {
+        const symbol = token.match(/^[A-Z][a-z]?/)[0];
+        const count = token.slice(symbol.length);
+        const sign2 = charge.slice(-1) === "-" ? "&minus;" : "+";
+        return `${symbol}<sup>${count}${sign2}</sup>`;
+      }
+      const body = token.replace(/([A-Z][a-z]?)(\d+)/g, "$1<sub>$2</sub>");
+      if (!charge) return body;
+      const sign = charge.slice(-1) === "-" ? "&minus;" : "+";
+      return body + `<sup>${charge.slice(0, -1)}${sign}</sup>`;
+    });
+  }
+  function stripMarkers(text) {
+    return String(text || "").replace(/\s*\[volt-(?:state|remember)\s*:[^\]]*\]/g, "").replace(/\s*\[volt[^\]]*$/, "");
+  }
+  function prepareForDisplay(text) {
+    return formatChemistry(stripMarkers(text));
+  }
+
   // harness/browser.js
-  globalThis.KeplerHarness = Object.freeze({ memory: memory_exports, chess: chess_state_exports, version: 1 });
+  globalThis.KeplerHarness = Object.freeze({ memory: memory_exports, chess: chess_state_exports, format: format_exports, version: 2 });
 })();
