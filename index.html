@@ -4211,8 +4211,22 @@ async function getWebLLMEngine(id) {
   if (!navigator.gpu) throw new Error('This browser has no WebGPU, which in-browser Qwen needs. Use a recent Chrome or Edge on a computer.');
   if (webllmEngine && webllmId === id) return webllmEngine;
   if (!webllmLib) webllmLib = await import('https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.79/+esm');
-  if (!webllmNoticeShown) { webllmNoticeShown = true; toast('Loading the in-browser Qwen model. The first run downloads it and can take a few minutes.'); }
-  webllmEngine = await webllmLib.CreateMLCEngine(WEBLLM_MODELS[id], {
+  /* 'webllm:auto' picks the largest model in WebLLM's list that fits this device's memory cap. */
+  const lite = id.startsWith('webllm:lite:');
+  const modelId = id === 'webllm:auto'
+    ? KeplerHarness.local.chooseModel(webllmLib.prebuiltAppConfig.model_list)?.model_id
+    : lite
+      ? KeplerHarness.local.resolveLiteChoice(id.slice('webllm:lite:'.length), webllmLib.prebuiltAppConfig.model_list)
+      : WEBLLM_MODELS[id];
+  if (!modelId) throw new Error(lite
+    ? 'that model is not in the WebLLM version this page loads. Pick another local model or Auto.'
+    : 'no local model fits this device');
+  const pick = webllmLib.prebuiltAppConfig.model_list.find(m => m.model_id === modelId);
+  const est = (navigator.storage && navigator.storage.estimate) ? await navigator.storage.estimate() : {};
+  const room = KeplerHarness.local.storageCheck({ quota: est.quota, usage: est.usage, neededMB: pick?.vram_required_MB || 0 });
+  if (!room.ok) throw new Error(`not enough browser storage for this model (about ${Math.round(pick?.vram_required_MB || 0)} MB needed, ${room.freeMB} MB free)`);
+  if (!webllmNoticeShown) { webllmNoticeShown = true; toast('Loading the in-browser model. The first run downloads it and can take a few minutes.'); }
+  webllmEngine = await webllmLib.CreateMLCEngine(modelId, {
     initProgressCallback: p => { if (p?.text && /Loading|Fetching/i.test(p.text)) $('statusNote') && ($('statusNote').textContent = p.text); }
   });
   webllmId = id;
@@ -4227,16 +4241,18 @@ function webllmSSEResponse(id, messages, signal) {
   }));
   const stream = new ReadableStream({
     async start(controller) {
-      const send = text => { if (text) controller.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`)); };
+      const splitter = KeplerHarness.local.createThinkSplitter();
+      const emit = part => { if (part.content || part.reasoning) controller.enqueue(enc.encode(KeplerHarness.local.sseDelta(part))); };
       signal.addEventListener('abort', () => { try { webllmEngine?.interruptGenerate?.(); } catch {} });
       try {
         const engine = await getWebLLMEngine(id);
         const chunks = await engine.chat.completions.create({ messages: plain, stream: true, max_tokens: 1024 });
         for await (const chunk of chunks) {
           if (signal.aborted) break;
-          send(chunk.choices?.[0]?.delta?.content || '');
+          emit(splitter.push(chunk.choices?.[0]?.delta?.content || ''));
         }
-        controller.enqueue(enc.encode('data: [DONE]\n\n'));
+        emit(splitter.end());
+        controller.enqueue(enc.encode(KeplerHarness.local.SSE_DONE));
       } catch (err) {
         controller.enqueue(enc.encode(`data: ${JSON.stringify({ error: { message: 'In-browser Qwen: ' + (err?.message || err) } })}\n\n`));
       }
@@ -4907,6 +4923,8 @@ function customLocalCatalog() {
   }));
   // In-browser local models (free, runs on this device via WebGPU when available). Downloaded once and cached by browser.
   list.push(
+    { group: 'Local', id: 'webllm:auto', name: 'Auto (best local model for this device)' },
+    ...KeplerHarness.local.LITE_CHOICES.map(c => ({ group: 'Local', id: 'webllm:lite:' + c.key, name: `${c.name} (${c.size}, ${c.note})` })),
     { group: 'Local', id: 'webllm:qwen2.5-coder-1.5b', name: 'Qwen2.5 Coder 1.5B (In-browser local)' },
     { group: 'Local', id: 'webllm:qwen2.5-coder-0.5b', name: 'Qwen2.5 Coder 0.5B (In-browser local)' }
   );
@@ -5069,9 +5087,10 @@ async function loadProviderModels() {
       models: await fetchCatalogue(server.base + '/v1/models', 1200)
     }))
   ]);
+  /* Only ":free" ids that report zero price. A model with no price information is not taken as free. */
   const freeLive = openRouter.filter(m =>
-    isChatModel(m) && /:free$/i.test(m.id) &&
-    (m.pricing == null || (Number(m.pricing.prompt) === 0 && Number(m.pricing.completion) === 0))
+    isChatModel(m) && /:free$/i.test(m.id) && m.pricing != null &&
+    Number(m.pricing.prompt) === 0 && Number(m.pricing.completion) === 0
   ).map(m => ({
     group: groupForModel(m), id: m.id,
     name: (m.name || m.id).replace(/^[^:]*:\s*/, '')
@@ -9031,6 +9050,7 @@ function loadImageOk(url, ms) {
 }
 /* Image chain, in order:
    1. Pollinations through the server (holds POLLINATIONS_API_KEY; watermark removed).
+   1b. Other server-side providers that have keys set (Hugging Face, Together, OpenAI, Gemini, Cloudflare).
    2. Puter, only if the user is signed in (no watermark).
    3. openapi.com through the server (holds OPENAPI_TOKEN).
    4. Pollinations without a key. Last resort only: the anonymous tier can add a watermark.
@@ -9055,6 +9075,20 @@ async function fillImageMessage(assistantMsg, prompt) {
     return setImage(`data:${j.mimeType || 'image/jpeg'};base64,${j.data}`);
   } catch (err) {
     attempts.push('Pollinations: ' + (err?.message || 'failed'));
+  }
+
+  /* Other image providers set up on the server (Hugging Face, Together, OpenAI, Gemini, Cloudflare). */
+  try {
+    const ctrl = withTimeout(120000);
+    const r = await fetch('/api/pollinations_chat?op=image-any', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }), signal: ctrl.signal });
+    if (r.status !== 503) {
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j?.data) throw new Error(j?.error || `status ${r.status}`);
+      toast(`Made with ${j.label || 'another image provider'}.`);
+      return setImage(`data:${j.mimeType || 'image/png'};base64,${j.data}`);
+    }
+  } catch (err) {
+    attempts.push('Other providers: ' + (err?.message || 'failed'));
   }
 
   let puterSignedIn = false;
@@ -9087,10 +9121,10 @@ async function fillImageMessage(assistantMsg, prompt) {
     attempts.push('Open API: ' + (err?.message || 'failed'));
   }
 
-  const keyless = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.slice(0, 1000))}`
-    + `?width=1024&height=1024&nologo=true&model=flux&seed=${Math.floor(Math.random() * 1e9)}`;
-  if (await loadImageOk(keyless, 90000)) return setImage(keyless);
-  attempts.push('Pollinations without a key: no picture came back');
+  for (const { model, url } of KeplerHarness.imagePrompt.keylessImageUrls(prompt)) {
+    if (await loadImageOk(url, 60000)) return setImage(url);
+    attempts.push(`Pollinations ${model} without a key: no picture came back`);
+  }
 
   if (!puterSignedIn) {
     puterPending = { msg: assistantMsg, kind: 'image', arg: prompt };
@@ -13082,6 +13116,11 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && voice.acti
   document.addEventListener('click', e => {
     if (e.target.closest('[data-err-models]')) { e.stopPropagation(); openModelMenu(); }
   }, true);
+</script>
+<script>
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
 </script>
 </body>
 </html>

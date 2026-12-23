@@ -39,3 +39,13 @@ test('the edit-distance helper behaves', () => {
   assert.equal(levenshtein('cat', 'cat'), 0);
   assert.equal(levenshtein('kitten', 'sitting'), 3);
 });
+
+test('quoted text is pulled out and stated exactly in the prompt', () => {
+  const r = refineImagePrompt('make an image of a shop sign that says "OPEN 24 HOURS"');
+  assert.deepEqual(r.texts, ['OPEN 24 HOURS']);
+  assert.match(r.prompt, /spelled exactly as written.*"OPEN 24 HOURS"/);
+});
+
+test('a picture with no text to render is unchanged', () => {
+  assert.equal(refineImagePrompt('make an image of a fox').prompt, 'a fox');
+});

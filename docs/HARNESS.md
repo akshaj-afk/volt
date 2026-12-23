@@ -57,6 +57,23 @@ Legend: **Done** (implemented and tested), **Module** (pure logic written and te
 - Saved game records are only sent to the model in chats that have ever mentioned a game.
 - `lib/image-prompt.js` (as `KeplerHarness.imagePrompt`) strips request wording from image prompts, corrects misspelt
   technical terms and describes known topics (for example the Hall-Héroult process). The page shows a note when it changes a request.
+- `lib/image-providers.js` adds Hugging Face, Together, OpenAI, Gemini and Cloudflare image generation. They run inside
+  the existing `pollinations_chat` function (`op=image-any`), so the function count is unchanged. The function's
+  time limit is raised to 60 seconds, which image models need.
+- Text in images: quoted words are extracted and stated exactly in the prompt (`textToRender`). Free high-quality
+  text rendering needs a self-hosted Qwen-Image server (`tools/qwen-image-server.py`), which is untested on a live GPU.
+- In-browser models: the existing WebLLM code gained `webllm:auto`, which picks the largest model that fits this
+  device's memory (`lib/local-llm.js` `chooseModel`), checks browser storage first, and keeps `<think>` blocks out of
+  the reply. Cloud models stay the default; local is optional.
+- Offline: `sw.js` serves the app shell network-first, so it works offline after the first visit and updates as soon
+  as you are online. `/api` calls are never cached (`lib/sw-policy.js`).
+- Keyless images: Pollinations `flux` then `turbo`, tried in turn (`keylessImageUrls`).
+- OpenRouter: the server's key is used only for `:free` models and the free router (`lib/free-models.js`). The
+  chat route `api/chat.js` previously forwarded any model with the owner's key, which let anyone bill premium models
+  to the owner. It now refuses them with a 403 before anything is sent. `OPENROUTER_MODELS` can add specific ids.
+- Lightweight local models in the picker: Qwen3 4B, Qwen3 1.7B, Llama 3.2 3B, Llama 3.2 1B, Qwen3 0.6B and SmolLM2 360M
+  (`LITE_CHOICES` in `lib/local-llm.js`). Each is matched to an exact WebLLM model ID at load time. If the pinned WebLLM
+  version lacks one, the user is told to pick another model instead of a wrong one being loaded.
 - Not yet tested: the page in a real browser. The integration tests cover the logic, not the layout or the event wiring.
 
 ## Function budget

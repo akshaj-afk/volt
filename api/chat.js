@@ -1,3 +1,5 @@
+import { checkOpenRouterBody } from '../lib/free-models.js';
+
 export const config = { runtime: 'edge' };
 
 export default async function handler(req) {
@@ -14,7 +16,15 @@ export default async function handler(req) {
     });
   }
 
-  const body = await req.text();
+  const raw = await req.text();
+  // Only free models may use the owner's key. Anything else is refused before it leaves the server.
+  const check = checkOpenRouterBody(raw, process.env.OPENROUTER_MODELS || '');
+  if (!check.ok) {
+    return new Response(JSON.stringify({ error: { message: check.reason, code: 'not_free' } }), {
+      status: 403, headers: { 'Content-Type': 'application/json' }
+    });
+  }
+  const body = raw;
 
   const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',

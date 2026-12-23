@@ -3908,9 +3908,13 @@
   // lib/image-prompt.js
   var image_prompt_exports = {};
   __export(image_prompt_exports, {
+    KEYLESS_IMAGE_MODELS: () => KEYLESS_IMAGE_MODELS,
     TOPICS: () => TOPICS,
+    keylessImageUrls: () => keylessImageUrls,
     levenshtein: () => levenshtein,
-    refineImagePrompt: () => refineImagePrompt
+    refineImagePrompt: () => refineImagePrompt,
+    textToRender: () => textToRender,
+    withTextInstruction: () => withTextInstruction
   });
   var TOPICS = [
     {
@@ -3961,25 +3965,175 @@
     return best;
   }
   var REQUEST_LEAD = /^\s*(?:please\s+|can you\s+|could you\s+)?(?:(?:make|create|generate|draw|paint|render|design|give me|produce)\s+(?:me\s+)?(?:an?\s+|the\s+)?(?:image|picture|photo|illustration|drawing|painting|artwork|diagram)s?\s+(?:of|showing|about|with|for)\s+|(?:draw|paint)\s+(?:me\s+)?(?:an?\s+|the\s+))/i;
+  function textToRender(subject) {
+    const found = [];
+    for (const m of String(subject).matchAll(/["“”']([^"“”'\n]{2,80})["“”']/g)) {
+      const t = m[1].trim();
+      if (t && !found.includes(t)) found.push(t);
+    }
+    return found;
+  }
+  function withTextInstruction(prompt, texts) {
+    if (!texts.length) return prompt;
+    const quoted = texts.map((t) => `"${t}"`).join(", ");
+    return `${prompt}. The image must contain this text, spelled exactly as written, clearly legible and without any extra letters: ${quoted}.`;
+  }
   function refineImagePrompt(raw) {
     const original = String(raw || "").replace(/\s+/g, " ").trim();
     const subject = original.replace(REQUEST_LEAD, "").replace(/[.?!]+$/, "").trim() || original;
     const words = subject.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter(Boolean);
+    const texts = textToRender(subject);
     for (const topic of TOPICS) {
       const hits = topic.terms.map((t) => matchWord(t, words));
       if (hits.every(Boolean)) {
         const corrections = hits.filter((h, i) => h.word !== topic.terms[i]).map((h) => h.word);
         return {
-          prompt: topic.visual,
+          prompt: withTextInstruction(topic.visual, texts),
           topic: topic.name,
           corrections: [...new Set(corrections)],
+          texts,
           note: `Read "${subject}" as the ${topic.name}.`
         };
       }
     }
-    return { prompt: subject, topic: null, corrections: [], note: "" };
+    return { prompt: withTextInstruction(subject, texts), topic: null, corrections: [], texts, note: "" };
+  }
+  var KEYLESS_IMAGE_MODELS = ["flux", "turbo"];
+  function keylessImageUrls(prompt, { seed = Math.floor(Math.random() * 1e9), width = 1024, height = 1024 } = {}) {
+    const text = encodeURIComponent(String(prompt || "").slice(0, 1e3));
+    return KEYLESS_IMAGE_MODELS.map((model) => ({
+      model,
+      url: `https://image.pollinations.ai/prompt/${text}?width=${width}&height=${height}&nologo=true&model=${model}&seed=${seed}`
+    }));
+  }
+
+  // lib/local-llm.js
+  var local_llm_exports = {};
+  __export(local_llm_exports, {
+    LITE_CHOICES: () => LITE_CHOICES,
+    LOCAL_VRAM_CAP_MB: () => LOCAL_VRAM_CAP_MB,
+    SSE_DONE: () => SSE_DONE,
+    browserSupport: () => browserSupport,
+    chooseModel: () => chooseModel,
+    createThinkSplitter: () => createThinkSplitter,
+    resolveLiteChoice: () => resolveLiteChoice,
+    sseDelta: () => sseDelta,
+    storageCheck: () => storageCheck,
+    toEngineMessages: () => toEngineMessages
+  });
+  var PREFERRED = [/qwen3/i, /llama-3\.2/i, /llama-3\.1/i, /phi-3/i, /gemma/i, /mistral/i];
+  var LOCAL_VRAM_CAP_MB = 6144;
+  function browserSupport({ hasGpu, userAgent = "" } = {}) {
+    if (!hasGpu) {
+      return { supported: false, reason: "This browser has no WebGPU support, so local models cannot run here. Use Chrome or Edge on a PC with a graphics card, or pick a cloud model." };
+    }
+    const ua = String(userAgent);
+    if (!/(Chrome|Edg)\//.test(ua) || /Firefox\//.test(ua)) {
+      return { supported: true, warning: "Local models are only tested in Chrome and Edge. This browser may be slow or fail." };
+    }
+    return { supported: true };
+  }
+  function chooseModel(list, { capMB = LOCAL_VRAM_CAP_MB } = {}) {
+    const fit = (Array.isArray(list) ? list : []).filter((m) => m && m.model_id && Number(m.vram_required_MB) > 0 && Number(m.vram_required_MB) <= capMB).filter((m) => !/vision|VL|embed/i.test(m.model_id));
+    if (!fit.length) return null;
+    for (const re of PREFERRED) {
+      const hits = fit.filter((m) => re.test(m.model_id));
+      if (hits.length) return hits.sort((a, b) => b.vram_required_MB - a.vram_required_MB)[0];
+    }
+    return fit.sort((a, b) => b.vram_required_MB - a.vram_required_MB)[0];
+  }
+  function toEngineMessages(messages) {
+    return (messages || []).map((m) => {
+      const text = Array.isArray(m.content) ? m.content.filter((x) => x && x.type === "text").map((x) => x.text).join("\n") : String(m.content ?? "");
+      return { role: m.role === "system" || m.role === "assistant" ? m.role : "user", content: text };
+    }).filter((m) => m.content.trim());
+  }
+  function createThinkSplitter() {
+    let inside = false;
+    let carry = "";
+    const OPEN = "<think>", CLOSE = "</think>";
+    return {
+      push(text) {
+        let buf = carry + String(text || "");
+        carry = "";
+        let content = "", reasoning = "";
+        while (buf.length) {
+          const tag = inside ? CLOSE : OPEN;
+          const at = buf.indexOf(tag);
+          if (at !== -1) {
+            if (inside) reasoning += buf.slice(0, at);
+            else content += buf.slice(0, at);
+            buf = buf.slice(at + tag.length);
+            inside = !inside;
+            continue;
+          }
+          let keep = 0;
+          for (let k = Math.min(tag.length - 1, buf.length); k > 0; k--) {
+            if (tag.startsWith(buf.slice(-k))) {
+              keep = k;
+              break;
+            }
+          }
+          const safe = buf.slice(0, buf.length - keep);
+          if (inside) reasoning += safe;
+          else content += safe;
+          carry = buf.slice(buf.length - keep);
+          buf = "";
+        }
+        return { content, reasoning };
+      },
+      end() {
+        const rest = carry;
+        carry = "";
+        return inside ? { content: "", reasoning: rest } : { content: rest, reasoning: "" };
+      }
+    };
+  }
+  function sseDelta({ content, reasoning }) {
+    const delta = {};
+    if (content) delta.content = content;
+    if (reasoning) delta.reasoning_content = reasoning;
+    return `data: ${JSON.stringify({ choices: [{ delta }] })}
+
+`;
+  }
+  var SSE_DONE = "data: [DONE]\n\n";
+  function storageCheck({ quota, usage, neededMB }) {
+    const freeMB = Math.max(0, (Number(quota || 0) - Number(usage || 0)) / (1024 * 1024));
+    return { ok: !quota || freeMB >= neededMB * 1.2, freeMB: Math.round(freeMB) };
+  }
+  var LITE_CHOICES = [
+    { key: "qwen3-4b", name: "Qwen3 4B", size: "\u22483.4 GB", note: "best quality of the small models", pattern: /^Qwen3-4B-q4f16_1-MLC$/ },
+    { key: "qwen3-1.7b", name: "Qwen3 1.7B", size: "\u22482.0 GB", note: "good balance", pattern: /^Qwen3-1\.7B-q4f16_1-MLC$/ },
+    { key: "llama-3.2-3b", name: "Llama 3.2 3B", size: "\u22482.3 GB", note: "solid all-rounder", pattern: /^Llama-3\.2-3B-Instruct-q4f16_1-MLC$/ },
+    { key: "llama-3.2-1b", name: "Llama 3.2 1B", size: "\u22480.9 GB", note: "fast, simple tasks", pattern: /^Llama-3\.2-1B-Instruct-q4f16_1-MLC$/ },
+    { key: "qwen3-0.6b", name: "Qwen3 0.6B", size: "\u22481.4 GB", note: "tiny, shows its reasoning", pattern: /^Qwen3-0\.6B-q4f16_1-MLC$/ },
+    { key: "smollm2-360m", name: "SmolLM2 360M", size: "\u22480.4 GB", note: "smallest, for low-memory devices", pattern: /^SmolLM2-360M-Instruct-q4f16_1-MLC$/ }
+  ];
+  function resolveLiteChoice(key, modelList) {
+    const choice = LITE_CHOICES.find((c) => c.key === key);
+    if (!choice) return null;
+    const hit = (Array.isArray(modelList) ? modelList : []).find((m) => m && choice.pattern.test(String(m.model_id)));
+    return hit ? hit.model_id : null;
+  }
+
+  // lib/sw-policy.js
+  var sw_policy_exports = {};
+  __export(sw_policy_exports, {
+    SHELL_ASSETS: () => SHELL_ASSETS,
+    decideRoute: () => decideRoute
+  });
+  var SHELL_ASSETS = ["/harness.browser.js", "/local-ai/engine.js", "/kepler_logo.png"];
+  function decideRoute({ method = "GET", url, mode = "", appOrigin }) {
+    if (String(method).toUpperCase() !== "GET") return "bypass";
+    const u = new URL(url, appOrigin);
+    if (u.origin !== appOrigin) return "bypass";
+    if (u.pathname.startsWith("/api/")) return "bypass";
+    if (mode === "navigate" || u.pathname === "/" || u.pathname.endsWith(".html")) return "network-first";
+    if (SHELL_ASSETS.includes(u.pathname)) return "network-first";
+    return "bypass";
   }
 
   // harness/browser.js
-  globalThis.KeplerHarness = Object.freeze({ memory: memory_exports, chess: chess_state_exports, format: format_exports, imagePrompt: image_prompt_exports, version: 3 });
+  globalThis.KeplerHarness = Object.freeze({ memory: memory_exports, chess: chess_state_exports, format: format_exports, imagePrompt: image_prompt_exports, local: local_llm_exports, swPolicy: sw_policy_exports, version: 4 });
 })();

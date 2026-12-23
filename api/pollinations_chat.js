@@ -12,9 +12,14 @@
 //   POST  /api/pollinations_chat?op=openapi-image   body { prompt } -> { mimeType, data } (base64)
 //   POST  /api/pollinations_chat?op=video           body { prompt, seconds } -> MP4 file
 //   POST  /api/pollinations_chat?op=openapi-chat    body { model, message, session? } -> streamed reply (Open API)
+//   POST  /api/pollinations_chat?op=image-any       body { prompt } -> { mimeType, data, provider, label } (HF, Together, OpenAI, Gemini, Cloudflare)
 // Video takes minutes to render, so raise the function timeout on your host.
 
 import { Readable } from 'node:stream';
+import { generateWithProviders } from '../lib/image-providers.js';
+
+// Image generation can take a minute, so the function is allowed the Hobby plan maximum.
+export const config = { maxDuration: 60 };
 
 let modelCache = null;
 
@@ -190,6 +195,16 @@ async function openapiChat(body, res) {
   }
 }
 
+/* Image providers beyond Pollinations, tried in order. Each one is used only when its keys are set on the server. */
+async function imageAny(body, res) {
+  const prompt = String(body.prompt || '').trim().slice(0, 1000);
+  if (!prompt) return res.status(400).json({ error: 'prompt is required' });
+  const r = await generateWithProviders(prompt, process.env);
+  if (r.none) return res.status(503).json({ error: 'No extra image provider is set up on the server.' });
+  if (!r.ok) return res.status(502).json({ error: 'Image providers failed. ' + r.attempts.join(' · ') });
+  return res.status(200).json({ mimeType: r.mimeType, data: r.data, provider: r.provider, label: r.label });
+}
+
 export default async function handler(req, res) {
   const op = String(req.query?.op || '');
   if (req.method === 'GET') return listModels(res);
@@ -197,6 +212,7 @@ export default async function handler(req, res) {
   const body = req.body || {};
   if (op === 'chat') return chat(body, res);
   if (op === 'image') return keyedImage(body, res);
+  if (op === 'image-any') return imageAny(body, res);
   if (op === 'openapi-image') return openapiImage(body, res);
   if (op === 'video') return video(body, res);
   if (op === 'openapi-chat') return openapiChat(body, res);

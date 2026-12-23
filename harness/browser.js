@@ -4,5 +4,7 @@ import * as memory from '../lib/memory.js';
 import * as chess from '../lib/chess-state.js';
 import * as format from '../lib/format.js';
 import * as imagePrompt from '../lib/image-prompt.js';
+import * as local from '../lib/local-llm.js';
+import * as swPolicy from '../lib/sw-policy.js';
 
-globalThis.KeplerHarness = Object.freeze({ memory, chess, format, imagePrompt, version: 3 });
+globalThis.KeplerHarness = Object.freeze({ memory, chess, format, imagePrompt, local, swPolicy, version: 4 });

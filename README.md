@@ -53,6 +53,27 @@ chess state transitions and position checks, memory rules and sync, the page's o
 handler loading, and every endpoint the page calls still being served), agent tool execution, and provider failover
 against a mocked upstream. GitHub Actions runs it on every push.
 
+## Image providers
+
+**Best text in images, free:** run Qwen-Image on a GPU you control and point the app at it. `tools/qwen-image-server.py`
+is a reference server. Set `IMAGE_SERVER_URL` and `IMAGE_SERVER_TOKEN`, and this provider is tried first. It needs
+an NVIDIA GPU (about 24 GB VRAM, or CPU offload, which is slower), and the server must be reachable over HTTPS.
+The server script has not been run against a live GPU yet.
+
+Pictures are tried in this order. A provider is used only when its variables are set, and keys stay on the server.
+
+0. Your own image server: `IMAGE_SERVER_URL` (optional `IMAGE_SERVER_TOKEN`)
+1. Pollinations (`POLLINATIONS_API_KEY`), through `/api/pollinations_chat?op=image`
+2. Hugging Face, FLUX.1 schnell: `HF_TOKEN`
+3. Together AI, FLUX.1 schnell: `TOGETHER_API_KEY` (optional `TOGETHER_IMAGE_MODEL`)
+4. OpenAI, gpt-image-1: `OPENAI_API_KEY`
+5. Google Gemini image model: `GEMINI_API_KEY` (optional `GEMINI_IMAGE_MODEL`)
+6. Cloudflare Workers AI, FLUX.1 schnell: `CF_ACCOUNT_ID` and `CF_IMAGE_TOKEN`
+7. Open API (`OPENAPI_TOKEN`), Puter (signed-in users only), then Pollinations without a key
+
+Each provider's free allowance and pricing change, so check them before relying on one. A paid key that is set will be used.
+Google's Gemini API free tier does not include image generation models, so `GEMINI_API_KEY` will only work with billing enabled.
+
 ## Environment variables
 
 Unchanged from before. Keys stay on the server. The main ones are `DATABASE_URL`, `AUTH_SECRET`, `SESSION_SECRET`,

@@ -9,6 +9,7 @@
    Key health is kept in memory, so it resets when the serverless instance restarts. */
 
 import { providerError } from '../lib/errors.js';
+import { isAllowedOpenRouterModel } from '../lib/free-models.js';
 
 const MAX_ATTEMPTS = 2;            // keys tried per request (the app already fails over between providers)
 const ATTEMPT_TIMEOUT_MS = 9000;   // time allowed for the provider to start answering
@@ -22,7 +23,7 @@ const PROVIDERS = {
     keysEnv: ['OPENROUTER_KEYS', 'OPENROUTER_API_KEY'],
     url: () => 'https://openrouter.ai/api/v1/chat/completions',
     /* Free models only, so the keys cannot be used to run paid models. OPENROUTER_MODELS adds more free ids. */
-    allows: id => id === 'openrouter/free' || /:free$/i.test(id) || listFrom(process.env.OPENROUTER_MODELS).includes(id),
+    allows: id => isAllowedOpenRouterModel(id, process.env.OPENROUTER_MODELS || ''),
     headers: () => (process.env.APP_URL ? { 'HTTP-Referer': process.env.APP_URL, 'X-Title': 'Kepler' } : {})
   },
   /* Fast free tiers. Model lists are refreshed from each provider's own /models endpoint (cached 10 minutes);
