@@ -38,3 +38,31 @@ test('the page starts without a script error and builds the model picker with Au
     w.close();
   }
 });
+
+test('the page still builds the full model list when the helper bundle does not load', async () => {
+  // The reported failure: /harness.browser.js does not load, so only Auto used to appear.
+  const html = readFileSync(ROOT + 'index.html', 'utf8');
+  const errors = [];
+  const vc = new VirtualConsole();
+  vc.on('jsdomError', e => errors.push(String(e.detail?.message || e.message || e).slice(0, 200)));
+  const dom = new JSDOM(html, {
+    url: 'https://kepler.test/', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+    beforeParse(w) {
+      w.fetch = async () => new Response('{}', { status: 503 });
+      w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      w.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
+      w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+      w.scrollTo = () => {};
+    }
+  });
+  await new Promise(r => setTimeout(r, 2500));
+  const w = dom.window;
+  try {
+    assert.deepEqual(errors, [], 'the page script threw without the helper bundle');
+    const count = w.eval('MODELS.length');
+    assert.ok(count > 5, `only ${count} model(s) listed without the helper bundle`);
+    assert.equal(w.eval('KeplerHarness.degraded'), true);
+  } finally {
+    w.close();
+  }
+});

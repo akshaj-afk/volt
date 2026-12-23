@@ -67,7 +67,7 @@ test('keyless images try each free model, and the offline worker is registered',
 });
 
 test('the picker lists the lightweight models, and the engine resolves each one by its key', () => {
-  assert.match(html, /KeplerHarness\.local\.LITE_CHOICES\.map\(c => \(\{ group: 'Local', id: 'webllm:lite:' \+ c\.key/);
+  assert.match(html, /\(KeplerHarness\.local\.LITE_CHOICES \|\| \[\]\)\.map\(c => \(\{ group: 'Local', id: 'webllm:lite:' \+ c\.key/);
   assert.match(fnSource('getWebLLMEngine'), /resolveLiteChoice\(id\.slice\('webllm:lite:'\.length\)/);
 });
 

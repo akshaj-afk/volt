@@ -94,6 +94,9 @@ Legend: **Done** (implemented and tested), **Module** (pure logic written and te
   script throws or the model picker does not build. It caught a bug where the Local AI panel's markup sat below the main
   script, so its listeners stopped the script and hid Auto. The panel now comes before the script, and its listeners
   are null-safe.
+- Degraded mode: if `/harness.browser.js` fails to load, the page installs safe stand-ins for the helper modules
+  and shows a warning. Memory and chess pause, while the model list, chat and the rest of the page keep working. Before
+  this, a missing bundle stopped the whole page script, leaving only Auto in the model list.
 - Not yet tested: the page in a real browser. The integration tests cover the logic, not the layout or the event wiring.
 
 ## Function budget

@@ -3752,6 +3752,44 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
 </style>
 <script src="/harness.browser.js"></script>
 <script>
+  /* If the helper bundle did not load, install safe stand-ins: memory and chess turn off, but the model list,
+     chat and the rest of the page keep working. */
+  if (!globalThis.KeplerHarness) {
+    const stripMarkers = t => String(t || '').replace(/\s*\[volt-(?:state|remember)\s*:[^\]]*\]/g, '').replace(/\s*\[volt[^\]]*$/, '');
+    globalThis.KeplerHarness = {
+      degraded: true,
+      memory: {
+        emptyMemory: () => ({ version: 1, records: [], legacyImported: false }),
+        importLegacy: state => state, toPrefsMemory: () => [], memoryPromptFor: () => '',
+        addMemory: () => ({ state: null, outcome: 'rejected', reason: 'memory is not available right now' }),
+        forgetMemory: state => state, mergeMemory: a => a, reconcileWithPrefs: state => state
+      },
+      chess: {
+        acceptPositionUpdate: () => ({ ok: false, reason: 'the chess helper did not load' }),
+        migrateLegacyGameState: () => ({ ok: false }), describeForPrompt: () => ''
+      },
+      format: { prepareForDisplay: stripMarkers, formatChemistry: t => String(t || ''), stripMarkers },
+      imagePrompt: { refineImagePrompt: raw => ({ prompt: String(raw || ''), topic: null, corrections: [], texts: [], note: '' }),
+        keylessImageUrls: () => [] },
+      local: {
+        browserSupport: () => ({ supported: false, reason: 'local models are not available right now' }),
+        chooseModel: () => null, resolveLiteChoice: () => null, liteModelStatus: () => ({ state: 'missing', label: 'Not available' }),
+        LITE_CHOICES: [], toEngineMessages: m => m, storageCheck: () => ({ ok: true, freeMB: 0 }),
+        fitLocalContext: m => ({ messages: m, trimmed: false }),
+        createThinkSplitter: () => ({ push: t => ({ content: String(t || ''), reasoning: '' }), end: () => ({ content: '', reasoning: '' }) }),
+        sseDelta: p => `data: ${JSON.stringify({ choices: [{ delta: { content: p.content || '', reasoning_content: p.reasoning || '' } }] })}\n\n`,
+        SSE_DONE: 'data: [DONE]\n\n'
+      },
+      ollama: {
+        OLLAMA_DEFAULT: 'http://localhost:11434', OLLAMA_PICKS: [], setupSteps: () => [],
+        installedNames: () => [], isInstalled: () => false, parsePullLine: () => null,
+        tagsRequest: () => ({ url: '', init: {} }), pullRequest: () => ({ url: '', init: {} }),
+        deleteRequest: () => ({ url: '', init: {} })
+      }
+    };
+  }
+</script>
+<script>
 /* The OpenRouter key is NOT in this file. It lives in Vercel as
    OPENROUTER_API_KEY and is used only by api/chat.js on the server. */
 
@@ -4967,7 +5005,7 @@ function customLocalCatalog() {
   // In-browser local models (free, runs on this device via WebGPU when available). Downloaded once and cached by browser.
   list.push(
     { group: 'Local', id: 'webllm:auto', name: 'Auto (best local model for this device)' },
-    ...KeplerHarness.local.LITE_CHOICES.map(c => ({ group: 'Local', id: 'webllm:lite:' + c.key, name: `${c.name} (${c.size}, ${c.note})` })),
+    ...(KeplerHarness.local.LITE_CHOICES || []).map(c => ({ group: 'Local', id: 'webllm:lite:' + c.key, name: `${c.name} (${c.size}, ${c.note})` })),
     { group: 'Local', id: 'webllm:qwen2.5-coder-1.5b', name: 'Qwen2.5 Coder 1.5B (In-browser local)' },
     { group: 'Local', id: 'webllm:qwen2.5-coder-0.5b', name: 'Qwen2.5 Coder 0.5B (In-browser local)' }
   );
@@ -5225,7 +5263,7 @@ for (const k in PREF_DEFAULTS) if (prefs[k] === undefined) prefs[k] = PREF_DEFAU
 prefs.profile = Object.assign({ name: '', role: '', notes: '' }, prefs.profile);
 if (!Array.isArray(prefs.memory)) prefs.memory = [];
 /* Memory is held as records (see harness.browser.js). prefs.memory stays as a plain list for older code. */
-if (!globalThis.KeplerHarness) console.warn('Kepler harness did not load; memory and chess state fall back to basic handling.');
+if (KeplerHarness.degraded) setTimeout(() => toast('Part of Kepler did not load, so memory, chess and local-model helpers are off. Reload the page. If it keeps happening, check that /harness.browser.js loads.'), 1500);
 prefs.memoryRecords = KeplerHarness.memory.importLegacy(prefs.memoryRecords || KeplerHarness.memory.emptyMemory(), prefs.memory);
 prefs.memory = KeplerHarness.memory.toPrefsMemory(prefs.memoryRecords);
 if (!Array.isArray(prefs.customLocalModels)) prefs.customLocalModels = [];
