@@ -17628,21 +17628,23 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && voice.acti
   })();
 
 /* ============================ SNOW ============================ */
-/* Snow falls from the top of the screen and settles as a continuous soft layer that follows the TOP curves of the text box. */
+/* Interactive snowfall with accumulation that respects rounded UI edges. */
 const snowMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const snowOn = () => prefs.snow !== false && !snowMotion.matches;
 
-let snowCanvas, snowCtx, snowW = 0, snowH = 0, snowFlakes = [], snowHeights = null, snowRaf = 0, snowLast = 0, snowLastDraw = 0;
+let snowCanvas, snowCtx, snowW = 0, snowH = 0, snowFlakes = [], snowHeights = null, bottomHeights = null, snowRaf = 0, snowLast = 0, snowLastDraw = 0;
+let mouseX = -1000, mouseY = -1000, mouseDown = false, lastMouseX = -1000;
+const snowballs = []; // {x, y, r, vx, vy}
 
 function newScreenFlake() {
   return {
     x: Math.random() * snowW,
     y: -Math.random() * 40,
-    r: 0.55 + Math.random() * 1.05,   // smaller, more subtle flakes
-    v: 32 + Math.random() * 42,
-    sway: 7 + Math.random() * 16,
+    r: 0.8 + Math.random() * 1.6,
+    v: 28 + Math.random() * 42,
+    sway: 6 + Math.random() * 16,
     ph: Math.random() * Math.PI * 2,
-    a: 0.32 + Math.random() * 0.28    // lower opacity for subtlety
+    a: 0.5 + Math.random() * 0.45
   };
 }
 
@@ -17655,89 +17657,247 @@ function resizeSnow() {
   snowCanvas.width = Math.round(snowW * dpr);
   snowCanvas.height = Math.round(snowH * dpr);
   snowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const count = Math.min(110, Math.max(32, Math.round(snowW / 16))); // slightly fewer flakes
+  const count = Math.min(160, Math.max(50, Math.round(snowW / 10)));
   if (snowFlakes.length !== count) {
     snowFlakes = Array.from({ length: count }, newScreenFlake);
   }
   if (!snowHeights || snowHeights.length !== snowW) {
+    const old = snowHeights;
     snowHeights = new Float32Array(snowW);
+    if (old) {
+      const copy = Math.min(old.length, snowW);
+      snowHeights.set(old.subarray(0, copy));
+    }
+  }
+  if (!bottomHeights || bottomHeights.length !== snowW) {
+    const old = bottomHeights;
+    bottomHeights = new Float32Array(snowW);
+    if (old) {
+      const copy = Math.min(old.length, snowW);
+      bottomHeights.set(old.subarray(0, copy));
+    }
   }
 }
 
-/* Returns the local top surface Y of the composer at a given screen X, accounting for rounded top corners. */
-function composerSurfaceY(x, left, right, top, radius) {
-  if (x < left || x > right) return top;
-  const r = Math.max(4, radius);
-  const leftCurveEnd = left + r;
-  const rightCurveStart = right - r;
-  if (x <= leftCurveEnd) {
-    const dx = x - leftCurveEnd;
-    const dy = Math.sqrt(Math.max(0, r * r - dx * dx));
-    return top + r - dy;
+function getComposerTopY(x, r, radius) {
+  if (!r || x < r.left || x > r.right) return Infinity;
+  const left = r.left, right = r.right, top = r.top;
+  if (x < left + radius) {
+    const dx = (left + radius) - x;
+    const dy = Math.sqrt(Math.max(0, radius * radius - dx * dx));
+    return top + radius - dy;
   }
-  if (x >= rightCurveStart) {
-    const dx = x - rightCurveStart;
-    const dy = Math.sqrt(Math.max(0, r * r - dx * dx));
-    return top + r - dy;
+  if (x > right - radius) {
+    const dx = x - (right - radius);
+    const dy = Math.sqrt(Math.max(0, radius * radius - dx * dx));
+    return top + radius - dy;
   }
   return top;
 }
 
+function drawRoundedSnow(r, radius, heights, fill) {
+  if (!r || !heights) return;
+  const left = r.left, right = r.right;
+  snowCtx.fillStyle = fill;
+  snowCtx.globalAlpha = 0.92;
+  snowCtx.beginPath();
+  let started = false;
+  const step = 1;
+  for (let x = Math.floor(left); x <= Math.ceil(right); x += step) {
+    const xi = Math.max(0, Math.min(snowW - 1, x));
+    const rise = heights[xi] || 0;
+    if (rise < 0.4) {
+      if (started) { snowCtx.lineTo(x, getComposerTopY(x, r, radius)); }
+      continue;
+    }
+    const ground = getComposerTopY(x, r, radius);
+    const sy = ground - rise;
+    if (!started) {
+      snowCtx.moveTo(x, sy);
+      started = true;
+    } else {
+      snowCtx.lineTo(x, sy);
+    }
+  }
+  if (!started) return;
+  for (let x = Math.ceil(right); x >= Math.floor(left); x -= step) {
+    snowCtx.lineTo(x, getComposerTopY(x, r, radius));
+  }
+  snowCtx.closePath();
+  snowCtx.fill();
+
+  // soft highlight
+  snowCtx.globalAlpha = 0.4;
+  snowCtx.beginPath();
+  started = false;
+  for (let x = Math.floor(left); x <= Math.ceil(right); x += step) {
+    const xi = Math.max(0, Math.min(snowW - 1, x));
+    const rise = Math.max(0, (heights[xi] || 0) - 1.2);
+    if (rise < 0.3) continue;
+    const ground = getComposerTopY(x, r, radius);
+    const sy = ground - rise;
+    if (!started) { snowCtx.moveTo(x, sy); started = true; }
+    else snowCtx.lineTo(x, sy);
+  }
+  if (started) {
+    for (let x = Math.ceil(right); x >= Math.floor(left); x -= step) {
+      snowCtx.lineTo(x, getComposerTopY(x, r, radius));
+    }
+    snowCtx.closePath();
+    snowCtx.fill();
+  }
+}
+
+function drawBottomSnow(fill) {
+  if (!bottomHeights) return;
+  snowCtx.fillStyle = fill;
+  snowCtx.globalAlpha = 0.94;
+  snowCtx.beginPath();
+  snowCtx.moveTo(0, snowH);
+  for (let x = 0; x < snowW; x++) {
+    const h = bottomHeights[x] || 0;
+    snowCtx.lineTo(x, snowH - h);
+  }
+  snowCtx.lineTo(snowW, snowH);
+  snowCtx.closePath();
+  snowCtx.fill();
+  snowCtx.globalAlpha = 0.35;
+  snowCtx.beginPath();
+  snowCtx.moveTo(0, snowH);
+  for (let x = 0; x < snowW; x++) {
+    const h = Math.max(0, (bottomHeights[x] || 0) - 1.5);
+    snowCtx.lineTo(x, snowH - h);
+  }
+  snowCtx.lineTo(snowW, snowH);
+  snowCtx.closePath();
+  snowCtx.fill();
+}
+
+function clearSnowAt(x, y, strength) {
+  if (!snowHeights || !bottomHeights) return;
+  const xi = Math.max(0, Math.min(snowW - 1, Math.floor(x)));
+  const radius = mouseDown ? 28 : 18;
+  const amount = (mouseDown ? 1.8 : 0.9) * strength;
+  for (let d = -radius; d <= radius; d++) {
+    const nx = xi + d;
+    if (nx < 0 || nx >= snowW) continue;
+    const dist = Math.abs(d);
+    const fall = Math.exp(-(dist * dist) / (radius * radius * 0.35));
+    // composer snow
+    if (snowHeights[nx] > 0) {
+      snowHeights[nx] = Math.max(0, snowHeights[nx] - amount * fall);
+    }
+    // bottom snow
+    if (bottomHeights[nx] > 0 && y > snowH - bottomHeights[nx] - 20) {
+      bottomHeights[nx] = Math.max(0, bottomHeights[nx] - amount * fall * 0.7);
+    }
+  }
+}
+
+function tryMakeSnowball(x, y) {
+  let gathered = 0;
+  const xi = Math.max(0, Math.min(snowW - 1, Math.floor(x)));
+  for (let d = -24; d <= 24; d++) {
+    const nx = xi + d;
+    if (nx < 0 || nx >= snowW) continue;
+    const take = Math.min(snowHeights[nx] || 0, 2.2) + Math.min(bottomHeights[nx] || 0, 1.4);
+    gathered += take;
+    if (snowHeights[nx]) snowHeights[nx] = Math.max(0, snowHeights[nx] - 1.4);
+    if (bottomHeights[nx] && y > snowH - 80) bottomHeights[nx] = Math.max(0, bottomHeights[nx] - 0.8);
+  }
+  if (gathered > 6) {
+    snowballs.push({
+      x, y: y - 8,
+      r: Math.min(20, 5.5 + gathered * 0.32),
+      vx: 0, vy: 0,
+      dragging: false
+    });
+  }
+}
+
+function updateSnowballs() {
+  for (const b of snowballs) {
+    if (b.dragging) {
+      b.x = mouseX;
+      b.y = mouseY - b.r * 0.3;
+      b.vx = 0; b.vy = 0;
+    } else {
+      b.vy += 0.35;
+      b.y += b.vy;
+      b.x += b.vx;
+      b.vx *= 0.98;
+      // land on bottom snow or screen
+      const xi = Math.max(0, Math.min(snowW - 1, Math.floor(b.x)));
+      const ground = snowH - (bottomHeights[xi] || 0) - b.r;
+      if (b.y > ground) {
+        b.y = ground;
+        b.vy = 0;
+        b.vx *= 0.6;
+      }
+      // simple stacking: if near another ball below, sit on it
+      for (const o of snowballs) {
+        if (o === b) continue;
+        const dx = b.x - o.x, dy = b.y - o.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < b.r + o.r - 1 && dy > 0) {
+          b.y = o.y - (b.r + o.r - 2);
+          b.vy = 0;
+        }
+      }
+    }
+  }
+  // remove balls that fall off
+  for (let i = snowballs.length - 1; i >= 0; i--) {
+    if (snowballs[i].y > snowH + 40) snowballs.splice(i, 1);
+  }
+}
+
 function drawSnow(t) {
-  const dt = Math.min(0.07, Math.max(0, (t - snowLast) / 1000));
+  const dt = Math.min(0.06, Math.max(0, (t - snowLast) / 1000));
   snowLast = t;
   snowCtx.clearRect(0, 0, snowW, snowH);
   const dark = document.documentElement.dataset.theme === 'dark';
-  const fill = dark ? '#ffffff' : '#eef4ff';
+  const fill = dark ? '#f7f9ff' : '#f3f6ff';
 
   const input = document.getElementById('input');
   const composer = input && input.closest('.composer');
-  let boxTop = -1, boxLeft = 0, boxRight = 0, radius = 22;
+  let boxR = null, radius = 18;
   if (composer) {
-    const r = composer.getBoundingClientRect();
-    boxTop = r.top;
-    boxLeft = r.left;
-    boxRight = r.right;
-    radius = parseFloat(getComputedStyle(composer).borderTopLeftRadius) || 22;
+    boxR = composer.getBoundingClientRect();
+    radius = parseFloat(getComputedStyle(composer).borderTopLeftRadius) || 18;
   }
 
-  // Draw settled snow that follows the top curves
-  if (boxTop > 0 && snowHeights && composer) {
-    const left = boxLeft, right = boxRight, top = boxTop;
-    const step = 1;
-    snowCtx.fillStyle = fill;
-    snowCtx.globalAlpha = 0.62; // more subtle pile
-    snowCtx.beginPath();
-    let started = false;
-    for (let x = Math.floor(left); x <= Math.ceil(right); x += step) {
-      const xi = Math.max(0, Math.min(snowW - 1, x));
-      const surface = composerSurfaceY(x, left, right, top, radius);
-      const rise = snowHeights[xi] || 0;
-      const y = surface - rise;
-      if (!started) { snowCtx.moveTo(x, y); started = true; }
-      else snowCtx.lineTo(x, y);
+  // mouse clearing trail
+  if (mouseX >= 0 && mouseY >= 0 && lastMouseX >= 0) {
+    const dx = mouseX - lastMouseX;
+    const dist = Math.abs(dx);
+    const steps = Math.max(1, Math.floor(dist / 4));
+    for (let s = 0; s <= steps; s++) {
+      const px = lastMouseX + (dx * s) / steps;
+      clearSnowAt(px, mouseY, 1);
     }
-    // close down to the surface so the pile sits cleanly
-    snowCtx.lineTo(right, composerSurfaceY(right, left, right, top, radius));
-    snowCtx.lineTo(left, composerSurfaceY(left, left, right, top, radius));
-    snowCtx.closePath();
-    snowCtx.fill();
+  }
+  lastMouseX = mouseX;
 
-    // soft highlight ridge
-    snowCtx.globalAlpha = 0.28;
+  // Draw accumulated snow on the composer top (follows rounded corners)
+  if (boxR && snowHeights) {
+    drawRoundedSnow(boxR, radius, snowHeights, fill);
+  }
+
+  // Bottom snowdrift
+  drawBottomSnow(fill);
+
+  // Snowballs physics and drawing
+  updateSnowballs();
+  for (const b of snowballs) {
+    snowCtx.globalAlpha = 0.95;
+    snowCtx.fillStyle = fill;
     snowCtx.beginPath();
-    started = false;
-    for (let x = Math.floor(left); x <= Math.ceil(right); x += step) {
-      const xi = Math.max(0, Math.min(snowW - 1, x));
-      const surface = composerSurfaceY(x, left, right, top, radius);
-      const rise = Math.max(0, (snowHeights[xi] || 0) - 1.1);
-      const y = surface - rise;
-      if (!started) { snowCtx.moveTo(x, y); started = true; }
-      else snowCtx.lineTo(x, y);
-    }
-    snowCtx.lineTo(right, composerSurfaceY(right, left, right, top, radius));
-    snowCtx.lineTo(left, composerSurfaceY(left, left, right, top, radius));
-    snowCtx.closePath();
+    snowCtx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    snowCtx.fill();
+    snowCtx.globalAlpha = 0.45;
+    snowCtx.beginPath();
+    snowCtx.arc(b.x - b.r * 0.22, b.y - b.r * 0.28, b.r * 0.42, 0, Math.PI * 2);
     snowCtx.fill();
   }
 
@@ -17745,19 +17905,19 @@ function drawSnow(t) {
   snowCtx.fillStyle = fill;
   for (const f of snowFlakes) {
     f.y += f.v * dt;
-    f.ph += dt * 1.15;
+    f.ph += dt * 1.1;
     f.x += Math.sin(f.ph) * f.sway * dt;
-    if (f.x < -8) f.x = snowW + 8;
-    else if (f.x > snowW + 8) f.x = -8;
+    if (f.x < -10) f.x = snowW + 10;
+    else if (f.x > snowW + 10) f.x = -10;
 
     let landed = false;
-    if (boxTop > 0 && f.x >= boxLeft - 6 && f.x <= boxRight + 6) {
-      const xi = Math.max(0, Math.min(snowW - 1, Math.floor(f.x)));
-      const surface = composerSurfaceY(f.x, boxLeft, boxRight, boxTop, radius);
-      const ground = surface - (snowHeights[xi] || 0);
-      if (f.y >= ground - 1) {
-        // Faster accumulation
-        const deposit = 3.8 + Math.random() * 2.6;
+    const xi = Math.max(0, Math.min(snowW - 1, Math.floor(f.x)));
+
+    // land on composer top (rounded)
+    if (boxR && f.x >= boxR.left - 2 && f.x <= boxR.right + 2) {
+      const ground = getComposerTopY(f.x, boxR, radius) - (snowHeights[xi] || 0);
+      if (f.y >= ground) {
+        const deposit = 1.4 + Math.random() * 1.1;
         for (let d = -7; d <= 7; d++) {
           const nx = xi + d;
           if (nx >= 0 && nx < snowW) {
@@ -17765,39 +17925,51 @@ function drawSnow(t) {
             snowHeights[nx] = Math.min(28, (snowHeights[nx] || 0) + deposit * falloff);
           }
         }
-        // Light smoothing so the layer stays soft but builds quickly
-        const smoothed = new Float32Array(snowW);
-        for (let i = 0; i < snowW; i++) {
-          let sum = 0, n = 0;
-          for (let k = -4; k <= 4; k++) {
-            const j = i + k;
-            if (j >= 0 && j < snowW) { sum += snowHeights[j]; n++; }
-          }
-          smoothed[i] = sum / n;
-        }
-        for (let i = 0; i < snowW; i++) snowHeights[i] = smoothed[i];
         landed = true;
       }
-    } else if (f.y > snowH + 8) {
-      landed = true;
+    }
+
+    // land on bottom
+    if (!landed) {
+      const ground = snowH - (bottomHeights[xi] || 0);
+      if (f.y >= ground) {
+        const deposit = 1.2 + Math.random() * 1.0;
+        for (let d = -9; d <= 9; d++) {
+          const nx = xi + d;
+          if (nx >= 0 && nx < snowW) {
+            const falloff = Math.exp(-(d * d) / 20);
+            bottomHeights[nx] = Math.min(90, (bottomHeights[nx] || 0) + deposit * falloff);
+          }
+        }
+        landed = true;
+      }
     }
 
     if (landed) {
       Object.assign(f, newScreenFlake());
     } else {
-      snowCtx.globalAlpha = f.a * (0.75 + 0.25 * Math.sin(f.ph));
+      snowCtx.globalAlpha = f.a * (0.65 + 0.35 * Math.sin(f.ph));
       snowCtx.beginPath();
       snowCtx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
       snowCtx.fill();
     }
   }
+
+  // gentle melt / settle over time
+  if (Math.random() < 0.15) {
+    for (let i = 0; i < snowW; i += 3) {
+      if (snowHeights[i] > 0) snowHeights[i] = Math.max(0, snowHeights[i] - 0.008);
+      if (bottomHeights[i] > 0) bottomHeights[i] = Math.max(0, bottomHeights[i] - 0.004);
+    }
+  }
+
   snowCtx.globalAlpha = 1;
 }
 
 function snowLoop(t) {
   snowRaf = 0;
   if (document.hidden || !snowOn()) return;
-  if (t - snowLastDraw < 33) { snowRaf = requestAnimationFrame(snowLoop); return; }
+  if (t - snowLastDraw < 32) { snowRaf = requestAnimationFrame(snowLoop); return; }
   snowLastDraw = t;
   if (snowW !== window.innerWidth || snowH !== window.innerHeight) resizeSnow();
   drawSnow(t);
@@ -17825,6 +17997,49 @@ function initSnow() {
     snowCanvas.hidden = !snowOn();
     startScreenSnow();
   });
+
+  // mouse interaction
+  const onMove = e => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+  };
+  const onDown = e => {
+    mouseDown = true;
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    // try grab an existing snowball
+    let grabbed = false;
+    for (const b of snowballs) {
+      if (Math.hypot(e.clientX - b.x, e.clientY - b.y) < b.r + 6) {
+        b.dragging = true;
+        grabbed = true;
+        break;
+      }
+    }
+    if (!grabbed && (e.detail === 2 || e.buttons === 1)) {
+      tryMakeSnowball(e.clientX, e.clientY);
+    }
+  };
+  const onUp = () => {
+    mouseDown = false;
+    for (const b of snowballs) b.dragging = false;
+  };
+  window.addEventListener('mousemove', onMove, { passive: true });
+  window.addEventListener('mousedown', onDown);
+  window.addEventListener('mouseup', onUp);
+  window.addEventListener('touchmove', e => {
+    if (e.touches[0]) { mouseX = e.touches[0].clientX; mouseY = e.touches[0].clientY; }
+  }, { passive: true });
+  window.addEventListener('touchstart', e => {
+    if (e.touches[0]) {
+      mouseDown = true;
+      mouseX = e.touches[0].clientX;
+      mouseY = e.touches[0].clientY;
+      tryMakeSnowball(mouseX, mouseY);
+    }
+  }, { passive: true });
+  window.addEventListener('touchend', () => { mouseDown = false; });
+
   snowCanvas.hidden = !snowOn();
   startScreenSnow();
   const stopBtn = document.getElementById('snowStopBtn');
