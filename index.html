@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>Kepler — AI assistant</title>
+<title>Kepler</title>
 <meta name="description" content="Kepler is a thoughtful AI assistant for reasoning, coding, math, diagrams, and voice. Clean, fast, and made for real work." />
 <meta name="theme-color" content="#0f766e" />
 <meta property="og:type" content="website" />
@@ -445,7 +445,7 @@
   }
   .composer textarea::placeholder { color: var(--muted); }
   /* ---------- Snow in the text boxes (Christmas) ---------- */
-  .snow-layer { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; }
+  .snow-layer { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 5; overflow: visible; }
   .snow-layer[hidden] { display: none; }
   .toolbar { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; gap: 8px; }
   .model-wrap { position: relative; display: inline-flex; align-items: center; }
@@ -3219,6 +3219,7 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
       <img src="kepler_logo.png" alt="Kepler" class="logo" style="height:28px;width:auto;margin-right:10px;border-radius:6px;" />
       <div class="convo-title" id="title">New chat</div>
       <div class="top-actions">
+        <button class="icon-btn" id="snowStopBtn" title="Stop snow" aria-label="Stop snow" style="font-size:13px;padding:4px 8px;">❄</button>
         <button class="icon-btn more-btn" id="moreBtn" title="More" aria-label="More options" style="display:none;">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/></svg>
         </button>
@@ -11425,18 +11426,14 @@ $('pinBar').addEventListener('click', e => {
   }
 });
 
-/* While Kepler is working, the status word rotates. Code mode and normal chat use their own words. */
-const BUSY_WORDS = {
-  chat: ['Thinking', 'Working it out', 'Writing', 'Putting it together'],
-  code: ['Thinking', 'Reading the code', 'Writing code', 'Checking the logic']
-};
+/* While Kepler is working, the status word rotates through thinking-style labels for every mode. */
+const BUSY_WORDS = ['Pondering', 'Brewing', 'Cooking', 'Understanding', 'Considering', 'Reflecting', 'Mulling', 'Weighing', 'Connecting', 'Forming', 'Distilling', 'Assembling'];
 let busyWordIndex = 0;
 setInterval(() => {
   const labels = document.querySelectorAll('.typing .tlabel');
   if (!labels.length) return;
   busyWordIndex++;
-  const words = BUSY_WORDS[prefs.codeMode ? 'code' : 'chat'];
-  labels.forEach(el => { el.textContent = words[busyWordIndex % words.length]; });
+  labels.forEach(el => { el.textContent = BUSY_WORDS[busyWordIndex % BUSY_WORDS.length]; });
 }, 2200);
 function renderAll(scrollBottom = true) {
   restoreComposer();
@@ -11771,7 +11768,9 @@ function bodyHTML(m) {
     if (!thinkStarts.has(src)) thinkStarts.set(src, Date.now());
     const t0 = thinkStarts.get(src);
     const sec = Math.max(0, Math.floor((Date.now() - t0) / 1000));
-    h += `<span class="kthink" role="status" aria-live="polite" data-t="${t0}"><span class="kplanet kthink-mark" aria-hidden="true"><img src="kepler_logo.png" alt="" /></span><span class="kthink-text"><span class="kthink-label">${esc(src.status || 'Getting started')}<span class="kdots" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="kthink-sub">${esc(thinkNote(sec))}</span><span class="ktrack" aria-hidden="true"></span></span></span>`;
+    const thinkWords = ['Pondering', 'Brewing', 'Cooking', 'Understanding', 'Considering', 'Reflecting', 'Mulling', 'Weighing', 'Connecting', 'Forming', 'Distilling', 'Assembling'];
+    const word = thinkWords[Math.floor(Date.now() / 2200) % thinkWords.length];
+    h += `<span class="kthink" role="status" aria-live="polite" data-t="${t0}"><span class="kplanet kthink-mark" aria-hidden="true"><img src="kepler_logo.png" alt="" /></span><span class="kthink-text"><span class="kthink-label">${esc(word)}<span class="kdots" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="kthink-sub">${esc(thinkNote(sec))}</span><span class="ktrack" aria-hidden="true"></span></span></span>`;
   }
   return h;
 }
@@ -11792,12 +11791,26 @@ function thinkNote(sec) {
   for (const [from, text] of THINK_NOTES) if (sec >= from) out = text;
   return sec >= 6 && sec < 600 ? `${out} \u00b7 ${sec}s` : out;
 }
+const THINK_WORDS = ['Pondering', 'Brewing', 'Cooking', 'Understanding', 'Considering', 'Reflecting', 'Mulling', 'Weighing', 'Connecting', 'Forming', 'Distilling', 'Assembling'];
 setInterval(() => {
   document.querySelectorAll('.kthink[data-t]').forEach(el => {
+    const label = el.querySelector('.kthink-label');
     const sub = el.querySelector('.kthink-sub');
-    if (!sub) return;
-    const next = thinkNote(Math.max(0, Math.floor((Date.now() - Number(el.dataset.t)) / 1000)));
-    if (sub.textContent !== next) sub.textContent = next;
+    if (label) {
+      const word = THINK_WORDS[Math.floor(Date.now() / 2200) % THINK_WORDS.length];
+      // Force the label text to the thinking word, ignoring any stage status
+      if (label.childNodes[0] && label.childNodes[0].nodeType === 3) {
+        label.childNodes[0].textContent = word;
+      } else {
+        const dots = label.querySelector('.kdots');
+        label.textContent = word;
+        if (dots) label.appendChild(dots);
+      }
+    }
+    if (sub) {
+      const next = thinkNote(Math.max(0, Math.floor((Date.now() - Number(el.dataset.t)) / 1000)));
+      if (sub.textContent !== next) sub.textContent = next;
+    }
   });
 }, 1000);
 
@@ -12731,7 +12744,8 @@ async function streamInto(assistantMsg, bodyEl, opts = {}) {
   };
   /* Records the real step the request is on, shown in place of a generic label. */
   const stage = text => {
-    tgt.status = text;
+    const words = ['Pondering', 'Brewing', 'Cooking', 'Understanding', 'Considering', 'Reflecting', 'Mulling', 'Weighing', 'Connecting', 'Forming', 'Distilling', 'Assembling'];
+    tgt.status = words[Math.floor(Date.now() / 2200) % words.length];
     liveStage = stage;
     if (opts.render || opts.alt || !bodyEl?.isConnected) return;
     try { bodyEl.innerHTML = bodyHTML(assistantMsg); } catch {}
@@ -14605,7 +14619,7 @@ $('setNotes').addEventListener('input', e => { prefs.profile.notes = e.target.va
 $('setSpeak').addEventListener('change', e => { prefs.speak = e.target.checked; els.speakToggle.checked = e.target.checked; persist(); if (!prefs.speak) stopSpeaking(); });
 $('setAutoPrev').addEventListener('change', e => { prefs.autoPreview = e.target.checked; persist(); });
 $('setCode').addEventListener('change', e => setCodeMode(e.target.checked));
-$('setSnow').addEventListener('change', e => { prefs.snow = e.target.checked; persist(); applySnow(); });
+$('setSnow').addEventListener('change', e => { prefs.snow = e.target.checked; persist(); if (typeof snowCanvas !== 'undefined') { snowCanvas.hidden = !e.target.checked; if (e.target.checked) startScreenSnow(); else if (snowRaf) { cancelAnimationFrame(snowRaf); snowRaf = 0; } } const btn = document.getElementById('snowStopBtn'); if (btn) btn.style.display = e.target.checked ? '' : 'none'; });
 $('setWeb').addEventListener('change', e => {
   prefs.web = e.target.checked;
   persist();
@@ -17613,115 +17627,208 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && voice.acti
     apply();
   })();
 
-/* ============================ SNOW IN THE TEXT BOXES ============================ */
-/* Falling snow over the chat box and the project task box. The snow is a canvas that ignores the pointer, so typing,
-   selecting and clicking reach the text box underneath. It draws only while its box is on screen and the tab is visible,
-   at 30 frames a second at most, and not at all when the device asks for reduced motion or Settings turns it off. */
-const snowLayers = [];
+/* ============================ SNOW ============================ */
+/* Snow falls from the top of the screen and settles as a continuous soft layer on the TOP edge of the text box. */
 const snowMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const snowOn = () => prefs.snow !== false && !snowMotion.matches;
-function newSnowFlake(w, h, anywhere) {
-  const size = Math.random();
+
+let snowCanvas, snowCtx, snowW = 0, snowH = 0, snowFlakes = [], snowHeights = null, snowRaf = 0, snowLast = 0, snowLastDraw = 0;
+
+function newScreenFlake() {
   return {
-    x: Math.random() * w,
-    y: anywhere ? Math.random() * h : -Math.random() * 20,
-    r: size < 0.7 ? 0.6 + Math.random() * 1.2 : 1.8 + Math.random() * 2.5,
-    v: 18 + Math.random() * 22,
-    sway: 4 + Math.random() * 12,
+    x: Math.random() * snowW,
+    y: -Math.random() * 40,
+    r: 0.9 + Math.random() * 1.7,
+    v: 36 + Math.random() * 48,
+    sway: 8 + Math.random() * 18,
     ph: Math.random() * Math.PI * 2,
-    a: 0.4 + Math.random() * 0.5,
-    spin: Math.random() * 0.05
+    a: 0.55 + Math.random() * 0.4
   };
 }
-/* Keeps the canvas over its box, and resizes it (and the snow) when the box changes size. */
-function placeSnow(s) {
-  const same = s.el === s.host;
-  const r = s.el.getBoundingClientRect();
-  const w = same ? s.host.clientWidth : Math.round(r.width);
-  const h = same ? s.host.clientHeight : Math.round(r.height);
-  if (!same) {
-    const hr = s.host.getBoundingClientRect();
-    s.cv.style.left = (r.left - hr.left - s.host.clientLeft) + 'px';
-    s.cv.style.top = (r.top - hr.top - s.host.clientTop) + 'px';
-  }
-  if (w === s.w && h === s.h) return;
+
+function resizeSnow() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  s.w = w; s.h = h;
-  s.cv.style.width = w + 'px';
-  s.cv.style.height = h + 'px';
-  s.cv.width = Math.max(1, Math.round(w * dpr));
-  s.cv.height = Math.max(1, Math.round(h * dpr));
-  s.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const count = Math.min(40, Math.max(10, Math.round((w * h) / 1200)));
-  s.flakes = Array.from({ length: count }, () => newSnowFlake(w, h, true));
+  snowW = window.innerWidth;
+  snowH = window.innerHeight;
+  snowCanvas.style.width = snowW + 'px';
+  snowCanvas.style.height = snowH + 'px';
+  snowCanvas.width = Math.round(snowW * dpr);
+  snowCanvas.height = Math.round(snowH * dpr);
+  snowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const count = Math.min(140, Math.max(40, Math.round(snowW / 12)));
+  if (snowFlakes.length !== count) {
+    snowFlakes = Array.from({ length: count }, newScreenFlake);
+  }
+  // heights array sized to screen width for the textbox top-edge accumulation
+  if (!snowHeights || snowHeights.length !== snowW) {
+    snowHeights = new Float32Array(snowW);
+  }
 }
-function drawSnow(s, t) {
-  const dt = Math.min(0.1, Math.max(0, (t - s.last) / 1000));
-  s.last = t;
-  const ctx = s.ctx;
+
+function drawSnow(t) {
+  const dt = Math.min(0.07, Math.max(0, (t - snowLast) / 1000));
+  snowLast = t;
+  snowCtx.clearRect(0, 0, snowW, snowH);
   const dark = document.documentElement.dataset.theme === 'dark';
-  ctx.clearRect(0, 0, s.w, s.h);
-  ctx.fillStyle = dark ? '#ffffff' : '#6b8caf';
-  for (const f of s.flakes) {
+  const fill = dark ? '#ffffff' : '#f4f8ff';
+
+  // Locate the textbox top edge in screen coordinates
+  const input = document.getElementById('input');
+  const composer = input && input.closest('.composer');
+  let boxTop = -1, boxLeft = 0, boxRight = 0;
+  if (composer) {
+    const r = composer.getBoundingClientRect();
+    boxTop = r.top;
+    boxLeft = r.left;
+    boxRight = r.right;
+  }
+
+  // Draw continuous settled snow that curves around the rounded top of the textbox
+  if (boxTop > 0 && snowHeights && composer) {
+    const r = composer.getBoundingClientRect();
+    const radius = parseFloat(getComputedStyle(composer).borderTopLeftRadius) || 18;
+    snowCtx.fillStyle = fill;
+    snowCtx.globalAlpha = 0.97;
+    snowCtx.beginPath();
+    // Follow the rounded top edge, then rise by the settled height
+    const left = r.left, right = r.right, top = r.top;
+    snowCtx.moveTo(left + radius, top);
+    // left curve
+    snowCtx.arcTo(left, top, left, top + radius, radius);
+    // bottom of left side a bit so the fill closes
+    snowCtx.lineTo(left, top + 2);
+    // now the snow surface, walking left to right and lifting by heights
+    for (let x = Math.floor(left); x <= Math.ceil(right); x++) {
+      const xi = Math.max(0, Math.min(snowW - 1, x));
+      const rise = snowHeights[xi] || 0;
+      // approximate the rounded top: lower the baseline near the corners
+      const distFromLeft = x - left;
+      const distFromRight = right - x;
+      let baseline = top;
+      if (distFromLeft < radius) {
+        const dx = radius - distFromLeft;
+        baseline = top + radius - Math.sqrt(Math.max(0, radius * radius - dx * dx));
+      } else if (distFromRight < radius) {
+        const dx = radius - distFromRight;
+        baseline = top + radius - Math.sqrt(Math.max(0, radius * radius - dx * dx));
+      }
+      snowCtx.lineTo(x, baseline - rise);
+    }
+    snowCtx.lineTo(right, top + 2);
+    // right curve back
+    snowCtx.arcTo(right, top, right - radius, top, radius);
+    snowCtx.closePath();
+    snowCtx.fill();
+    // soft highlight ridge
+    snowCtx.globalAlpha = 0.5;
+    snowCtx.beginPath();
+    snowCtx.moveTo(left + radius, top);
+    for (let x = Math.floor(left); x <= Math.ceil(right); x++) {
+      const xi = Math.max(0, Math.min(snowW - 1, x));
+      const rise = Math.max(0, (snowHeights[xi] || 0) - 1.6);
+      const distFromLeft = x - left;
+      const distFromRight = right - x;
+      let baseline = top;
+      if (distFromLeft < radius) {
+        const dx = radius - distFromLeft;
+        baseline = top + radius - Math.sqrt(Math.max(0, radius * radius - dx * dx));
+      } else if (distFromRight < radius) {
+        const dx = radius - distFromRight;
+        baseline = top + radius - Math.sqrt(Math.max(0, radius * radius - dx * dx));
+      }
+      snowCtx.lineTo(x, baseline - rise);
+    }
+    snowCtx.lineTo(right, top);
+    snowCtx.closePath();
+    snowCtx.fill();
+  }
+
+  // Falling flakes from the top of the screen
+  snowCtx.fillStyle = fill;
+  for (const f of snowFlakes) {
     f.y += f.v * dt;
     f.ph += dt * 1.2;
     f.x += Math.sin(f.ph) * f.sway * dt;
-    if (f.spin) f.r = Math.max(0.5, f.r + Math.sin(t * 0.001 + f.ph) * 0.1);
-    if (f.y - f.r > s.h) Object.assign(f, newSnowFlake(s.w, s.h, false));
-    if (f.x < -6) f.x = s.w + 6; else if (f.x > s.w + 6) f.x = -6;
-    ctx.globalAlpha = f.a * (0.7 + 0.3 * Math.sin(f.ph));
-    ctx.beginPath();
-    ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-}
-function snowFrame(s, t) {
-  s.raf = 0;
-  if (!s.visible || document.hidden || !snowOn()) return;
-  if (t - s.lastDraw < 33) { s.raf = requestAnimationFrame(n => snowFrame(s, n)); return; }
-  s.lastDraw = t;
-  placeSnow(s);
-  if (s.w && s.h) drawSnow(s, t);
-  s.raf = requestAnimationFrame(n => snowFrame(s, n));
-}
-function startSnow(s) {
-  if (s.raf || !s.visible || document.hidden || !snowOn()) return;
-  s.last = performance.now();
-  s.lastDraw = 0;
-  s.raf = requestAnimationFrame(n => snowFrame(s, n));
-}
-function applySnow() {
-  snowLayers.forEach(s => { s.cv.hidden = !snowOn(); startSnow(s); });
-}
-function initSnow() {
-  const input = $('input'), task = $('agentTask');
-  const composer = input && input.closest('.composer');
-  /* [box the snow covers, element that holds the canvas]. The chat box is its own holder; the task box sits in its footer. */
-  const pairs = [[composer, composer], [task, task && task.parentElement]];
-  for (const [el, host] of pairs) {
-    if (!el || !host) continue;
-    if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
-    const cv = document.createElement('canvas');
-    cv.className = 'snow-layer';
-    cv.setAttribute('aria-hidden', 'true');
-    cv.style.borderRadius = getComputedStyle(el).borderRadius;
-    host.appendChild(cv);
-    const s = { el, host, cv, ctx: cv.getContext('2d'), w: 0, h: 0, flakes: [], visible: false, raf: 0, last: 0, lastDraw: 0 };
-    snowLayers.push(s);
-    cv.hidden = !snowOn();
-    if ('IntersectionObserver' in window) {
-      new IntersectionObserver(entries => {
-        s.visible = entries.some(e => e.isIntersecting);
-        if (s.visible) startSnow(s);
-      }).observe(el);
+    if (f.x < -8) f.x = snowW + 8;
+    else if (f.x > snowW + 8) f.x = -8;
+
+    let landed = false;
+    if (boxTop > 0 && f.y >= boxTop - 2 && f.x >= boxLeft - 4 && f.x <= boxRight + 4) {
+      const xi = Math.max(0, Math.min(snowW - 1, Math.floor(f.x)));
+      const ground = boxTop - (snowHeights[xi] || 0);
+      if (f.y >= ground) {
+        const deposit = 2.4 + Math.random() * 2.2;
+        for (let d = -4; d <= 4; d++) {
+          const nx = xi + d;
+          if (nx >= 0 && nx < snowW) {
+            const falloff = 1 - Math.abs(d) / 5;
+            snowHeights[nx] = Math.min(36, (snowHeights[nx] || 0) + deposit * falloff);
+          }
+        }
+        landed = true;
+      }
+    } else if (f.y > snowH + 6) {
+      landed = true;
+    }
+
+    if (landed) {
+      Object.assign(f, newScreenFlake());
     } else {
-      s.visible = true;
-      startSnow(s);
+      snowCtx.globalAlpha = f.a * (0.7 + 0.3 * Math.sin(f.ph));
+      snowCtx.beginPath();
+      snowCtx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      snowCtx.fill();
     }
   }
-  document.addEventListener('visibilitychange', () => snowLayers.forEach(startSnow));
-  snowMotion.addEventListener('change', applySnow);
+  snowCtx.globalAlpha = 1;
+}
+
+function snowLoop(t) {
+  snowRaf = 0;
+  if (document.hidden || !snowOn()) return;
+  if (t - snowLastDraw < 33) { snowRaf = requestAnimationFrame(snowLoop); return; }
+  snowLastDraw = t;
+  if (snowW !== window.innerWidth || snowH !== window.innerHeight) resizeSnow();
+  drawSnow(t);
+  snowRaf = requestAnimationFrame(snowLoop);
+}
+
+function startScreenSnow() {
+  if (snowRaf || document.hidden || !snowOn()) return;
+  snowLast = performance.now();
+  snowLastDraw = 0;
+  snowRaf = requestAnimationFrame(snowLoop);
+}
+
+function initSnow() {
+  snowCanvas = document.createElement('canvas');
+  snowCanvas.className = 'snow-screen';
+  snowCanvas.setAttribute('aria-hidden', 'true');
+  snowCanvas.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:4;';
+  document.body.appendChild(snowCanvas);
+  snowCtx = snowCanvas.getContext('2d');
+  resizeSnow();
+  window.addEventListener('resize', resizeSnow);
+  document.addEventListener('visibilitychange', startScreenSnow);
+  snowMotion.addEventListener('change', () => {
+    snowCanvas.hidden = !snowOn();
+    startScreenSnow();
+  });
+  snowCanvas.hidden = !snowOn();
+  startScreenSnow();
+  const stopBtn = document.getElementById('snowStopBtn');
+  if (stopBtn) {
+    stopBtn.addEventListener('click', () => {
+      prefs.snow = false;
+      persist();
+      snowCanvas.hidden = true;
+      if (snowRaf) { cancelAnimationFrame(snowRaf); snowRaf = 0; }
+      const setSnow = document.getElementById('setSnow');
+      if (setSnow) setSnow.checked = false;
+      stopBtn.style.display = 'none';
+    });
+    if (!snowOn()) stopBtn.style.display = 'none';
+  }
 }
 initSnow();
 </script>
