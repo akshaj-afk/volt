@@ -105,3 +105,12 @@ test('the page only talks to Ollama on localhost, and shows setup steps when it 
   assert.match(fnSource('ollamaBase'), /localhost\|127\\\.0\\\.0\\\.1/);
   assert.match(fnSource('renderOllama'), /setupSteps/);
 });
+
+test('every on-device model ID is sent to the local streamer, not to a cloud route', () => {
+  // The bug: only the two original Qwen IDs matched, so the lightweight and auto models fell through to OpenRouter.
+  const dispatch = html.indexOf("useModel.startsWith('webllm:')) {");
+  const cloudFallback = html.indexOf("res = await viaProvider(useModel.startsWith('byok:')");
+  assert.ok(dispatch > 0, 'the on-device branch is missing');
+  assert.ok(dispatch < cloudFallback, 'the on-device branch comes after the cloud fallback');
+  assert.doesNotMatch(html, /else if \(WEBLLM_MODELS\[useModel\]\)/);
+});

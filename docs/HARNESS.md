@@ -97,6 +97,13 @@ Legend: **Done** (implemented and tested), **Module** (pure logic written and te
 - Degraded mode: if `/harness.browser.js` fails to load, the page installs safe stand-ins for the helper modules
   and shows a warning. Memory and chess pause, while the model list, chat and the rest of the page keep working. Before
   this, a missing bundle stopped the whole page script, leaving only Auto in the model list.
+- The helper code now lives inside index.html (`<script id="kepler-harness">`), so the page needs no second file.
+  Run `npm run build` after editing lib/ (it rebuilds the bundle and copies it in). A test fails if the copy is stale.
+- The Local AI panel explains why models are unavailable: no WebGPU, or the engine library could not download.
+- Routing fix: the chat sent a local model to the local streamer only when its ID was one of the two original Qwen
+  Coder entries. The auto and lightweight IDs fell through to the OpenRouter route, so local models never ran. Every
+  `webllm:` ID now goes to the local streamer, and a test guards it.
+- Verified: WebLLM 0.2.83 exports every function the page calls, and all ten picker model IDs exist in it.
 - Not yet tested: the page in a real browser. The integration tests cover the logic, not the layout or the event wiring.
 
 ## Function budget

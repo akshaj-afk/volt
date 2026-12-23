@@ -10,9 +10,7 @@ import { JSDOM, VirtualConsole } from 'jsdom';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 test('the page starts without a script error and builds the model picker with Auto', async () => {
-  let html = readFileSync(ROOT + 'index.html', 'utf8');
-  html = html.replace('<script src="/harness.browser.js"></script>',
-    `<script>${readFileSync(ROOT + 'harness.browser.js', 'utf8')}</script>`);
+  const html = readFileSync(ROOT + 'index.html', 'utf8');
   const errors = [];
   const vc = new VirtualConsole();
   vc.on('jsdomError', e => errors.push(String(e.detail?.stack || e.message || e).split('\n').slice(0, 2).join(' | ')));
@@ -40,8 +38,8 @@ test('the page starts without a script error and builds the model picker with Au
 });
 
 test('the page still builds the full model list when the helper bundle does not load', async () => {
-  // The reported failure: /harness.browser.js does not load, so only Auto used to appear.
-  const html = readFileSync(ROOT + 'index.html', 'utf8');
+  // The reported failure: the helper code is missing, so only Auto used to appear.
+  const html = readFileSync(ROOT + 'index.html', 'utf8').replace(/<script id="kepler-harness">[\s\S]*?<\/script>/, '<script id="kepler-harness"></script>');
   const errors = [];
   const vc = new VirtualConsole();
   vc.on('jsdomError', e => errors.push(String(e.detail?.message || e.message || e).slice(0, 200)));

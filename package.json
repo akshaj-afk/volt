@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "build:browser": "node scripts/build-browser.mjs"
+    "build:browser": "node scripts/build-browser.mjs",
+    "build": "npm run build:browser --silent && node scripts/inline-harness.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",

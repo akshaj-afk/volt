@@ -150,6 +150,6 @@ test('image requests are refined before any provider is called', () => {
 });
 
 test('the page still contains the wiring the tests depend on', () => {
-  assert.match(html, /<script src="\/harness\.browser\.js"><\/script>/);
-  assert.ok(html.indexOf('/harness.browser.js') < html.indexOf('let prefs = JSON.parse'));
+
+  assert.ok(html.indexOf('id="kepler-harness"') < html.indexOf('let prefs = JSON.parse'));
 });

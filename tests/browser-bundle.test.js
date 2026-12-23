@@ -20,3 +20,11 @@ test('the bundle runs as a plain script and exposes the harness', () => {
   assert.equal(typeof h.chess.acceptPositionUpdate, 'function');
   assert.equal(h.chess.acceptPositionUpdate(null, 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1').ok, true);
 });
+
+import { inlineInto } from '../scripts/inline-harness.mjs';
+
+test('the helper code inside index.html matches the committed bundle', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const bundle = readFileSync(OUT, 'utf8');
+  assert.equal(inlineInto(html, bundle), html, 'run npm run build to refresh the inlined helper');
+});
