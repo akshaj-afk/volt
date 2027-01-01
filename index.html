@@ -3201,6 +3201,17 @@ html:not([data-mode="cli"]) .list{padding-bottom:16px}
 @keyframes wrapUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}
 @keyframes wrapIn{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion: reduce){.wrap-card,.wrap-card::before,.wrap-card .wrap-eyebrow,.wrap-card h2,.wrap-stat{animation:none!important}}
+.wrap-actions{display:flex;gap:10px;margin-top:22px}
+.wrap-actions[hidden]{display:none}
+.wrap-actions .wrap-share{margin-top:0;flex:1}
+.wrap-share-alt{background:rgba(255,255,255,.14)!important;color:#fff!important;border:1px solid rgba(255,255,255,.3)!important}
+.wrap-card::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;opacity:.14;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+.wrap-card h2{animation:wrapTitle 1.3s .15s cubic-bezier(.2,.7,.2,1) both}
+.wrap-card .wrap-stat,.wrap-card .wrap-outro{animation:wrapReveal .95s cubic-bezier(.2,.7,.2,1) both}
+.wrap-outro{margin-top:30px;font-family:'Fraunces',Georgia,serif;font-size:22px;font-style:italic;text-align:center;opacity:.92}
+@keyframes wrapTitle{from{opacity:0;letter-spacing:.35em;filter:blur(10px)}to{opacity:1;letter-spacing:normal;filter:blur(0)}}
+@keyframes wrapReveal{from{opacity:0;transform:translateY(26px);filter:blur(8px)}to{opacity:1;transform:none;filter:blur(0)}}
+@media (prefers-reduced-motion: reduce){.wrap-card h2,.wrap-card .wrap-stat,.wrap-card .wrap-outro{animation:none!important}}
 </style>
 </head>
 <body>
@@ -18283,7 +18294,7 @@ initSnow();
 </script>
 <dialog id="wrapDialog" class="wrap-dialog" aria-label="Kepler Wrapped">
   <div class="wrap-card" id="wrapBody"></div>
-  <button class="wrap-share" id="wrapShare" type="button">Share my Wrapped</button>
+  <div class="wrap-actions" id="wrapActions"><button class="wrap-share" id="wrapDownload" type="button">Download image</button><button class="wrap-share wrap-share-alt" id="wrapCopy" type="button">Copy image</button></div>
   <button class="wrap-close" id="wrapClose" type="button">Close</button>
 </dialog>
 <script>
@@ -18358,6 +18369,7 @@ initSnow();
     }
     h+=stat(new Date(2000,0,1,s.hour).toLocaleTimeString(undefined,{hour:'numeric'}), 'your peak hour');
     h+=stat(s.streak+(s.streak===1?' day':' days'), 'your longest streak of days chatting');
+    h+='<div class="wrap-outro">Here\u2019s to '+(s.year+1)+'.</div>';
     return h;
   }
   btn.addEventListener('click', function(){
@@ -18366,10 +18378,14 @@ initSnow();
     var year=now.getMonth()===0 ? now.getFullYear()-1 : now.getFullYear();
     try {
       body.innerHTML=render(stats(year));
-      body.querySelectorAll('.wrap-stat').forEach(function(el,i){ el.style.animationDelay=(0.4+i*0.45)+'s'; });
+      body.querySelectorAll('.wrap-stat, .wrap-outro').forEach(function(el,i){ el.style.animationDelay=(0.4+i*0.45)+'s'; });
     }
     catch(e){ body.innerHTML='<p class="wrap-lbl">Kepler Wrapped could not be made right now.</p>'; }
     dlg.showModal();
+    dlg.scrollTop=0;
+    var t=body.querySelector('.wrap-eyebrow');
+    if(t){ t.setAttribute('tabindex','-1'); t.focus({preventScroll:true}); }
+    dlg.scrollTop=0;
   });
   closeBtn.addEventListener('click', function(){ dlg.close(); });
 })();
@@ -18433,8 +18449,9 @@ initSnow();
 </script>
 <script>
 (function(){
-  var body=document.getElementById('wrapBody'), shareBtn=document.getElementById('wrapShare'), opener=document.getElementById('wrapBtn');
-  if(!body||!shareBtn||!opener) return;
+  var body=document.getElementById('wrapBody'), opener=document.getElementById('wrapBtn'),
+      actions=document.getElementById('wrapActions'), dl=document.getElementById('wrapDownload'), cp=document.getElementById('wrapCopy');
+  if(!body||!opener||!actions||!dl) return;
   function makeImage(){
     var W=1080, H=1350, c=document.createElement('canvas');
     c.width=W; c.height=H;
@@ -18442,16 +18459,17 @@ initSnow();
     var g=x.createLinearGradient(0,0,W,H);
     g.addColorStop(0,'#1b1340'); g.addColorStop(0.55,'#3a1d5c'); g.addColorStop(1,'#7a2e4a');
     x.fillStyle=g; x.fillRect(0,0,W,H);
-    x.fillStyle='#ffffff';
-    x.textBaseline='top';
+    var glow=x.createRadialGradient(W*0.75,H*0.18,10,W*0.75,H*0.18,620);
+    glow.addColorStop(0,'rgba(255,209,102,0.30)'); glow.addColorStop(1,'rgba(255,209,102,0)');
+    x.fillStyle=glow; x.fillRect(0,0,W,H);
+    x.fillStyle='#ffffff'; x.textBaseline='top';
     x.globalAlpha=0.75; x.font='500 34px system-ui, sans-serif';
     x.fillText('KEPLER WRAPPED', 80, 90, 920); x.globalAlpha=1;
     var h=body.querySelector('h2');
     x.font='600 92px Georgia, serif';
     x.fillText(h?h.textContent:'Kepler', 80, 140, 920);
     var y=300;
-    var stats=body.querySelectorAll('.wrap-stat');
-    stats.forEach(function(st){
+    body.querySelectorAll('.wrap-stat').forEach(function(st){
       if(y>1170) return;
       var b=st.querySelector('.wrap-big'), l=st.querySelector('.wrap-lbl');
       x.font='600 60px Georgia, serif';
@@ -18464,25 +18482,34 @@ initSnow();
     x.fillText('Made with Kepler', 80, 1270, 920); x.globalAlpha=1;
     return c;
   }
-  opener.addEventListener('click', function(){
-    setTimeout(function(){ shareBtn.hidden = !body.querySelector('.wrap-stat'); }, 0);
-  });
-  shareBtn.addEventListener('click', function(){
-    var canvas;
-    try { canvas=makeImage(); } catch(e){ return; }
-    canvas.toBlob(function(blob){
+  function toBlob(cb){
+    try { makeImage().toBlob(cb,'image/png'); } catch(e){ cb(null); }
+  }
+  dl.addEventListener('click', function(){
+    toBlob(function(blob){
       if(!blob) return;
-      var file=new File([blob],'kepler-wrapped.png',{type:'image/png'});
-      if(navigator.canShare && navigator.canShare({files:[file]})){
-        navigator.share({files:[file], title:'My Kepler Wrapped', text:'My year in Kepler'}).catch(function(){});
-        return;
-      }
       var url=URL.createObjectURL(blob);
       var a=document.createElement('a');
       a.href=url; a.download='kepler-wrapped.png';
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
-    }, 'image/png');
+    });
+  });
+  if(cp){
+    if(!(navigator.clipboard && window.ClipboardItem && navigator.clipboard.write)) cp.hidden=true;
+    cp.addEventListener('click', function(){
+      toBlob(function(blob){
+        if(!blob) return;
+        navigator.clipboard.write([new ClipboardItem({'image/png':blob})]).then(function(){
+          cp.textContent='Copied!'; setTimeout(function(){ cp.textContent='Copy image'; }, 1600);
+        }).catch(function(){
+          cp.textContent='Copy failed'; setTimeout(function(){ cp.textContent='Copy image'; }, 1600);
+        });
+      });
+    });
+  }
+  opener.addEventListener('click', function(){
+    setTimeout(function(){ actions.hidden = !body.querySelector('.wrap-stat'); }, 0);
   });
 })();
 </script>
