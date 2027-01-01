@@ -3145,8 +3145,146 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"></script>
 <script src="https://js.puter.com/v2/" async></script>
+<style id="ny-style">
+#nyOverlay{position:fixed;inset:0;z-index:10001;background:#05060f;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;font-family:'Plus Jakarta Sans',system-ui,sans-serif;overflow:hidden;transition:opacity .7s ease}
+#nyOverlay.ny-out{opacity:0;pointer-events:none}
+#nyCanvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#nyCount{position:relative;z-index:1;font-family:'Fraunces',Georgia,serif;font-size:clamp(72px,18vw,160px);font-weight:600;line-height:1;min-height:1em;text-shadow:0 0 30px rgba(255,200,120,.6)}
+#nyHappy{position:relative;z-index:1;font-family:'Fraunces',Georgia,serif;font-size:clamp(28px,6vw,56px);font-weight:600;text-align:center;padding:0 16px;opacity:0;transition:opacity .6s ease}
+#nySub{position:relative;z-index:1;margin-top:10px;font-size:clamp(14px,2.4vw,18px);text-align:center;padding:0 16px;opacity:0;transition:opacity .6s ease}
+#nySkip{position:absolute;right:16px;bottom:16px;z-index:2;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:8px 14px;font:inherit;font-size:13px;cursor:pointer}
+#nySkip:focus-visible{outline:2px solid #ffd166;outline-offset:2px}
+@keyframes nyPop{0%{transform:scale(1.6);opacity:0}30%{opacity:1}100%{transform:scale(1);opacity:.35}}
+@media (prefers-reduced-motion: reduce){#nyOverlay,#nyHappy,#nySub{transition:none}#nyCount{animation:none!important}}
+.brand .wordmark::after{content:"2027";margin-left:8px;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:600;letter-spacing:.04em;vertical-align:middle;color:#1a1020;background:linear-gradient(135deg,#ffd166,#ef476f)}
+.wrap-dialog{border:0;padding:0;background:transparent;max-width:min(420px,92vw);color:inherit}
+.wrap-dialog::backdrop{background:rgba(5,6,15,.7)}
+.wrap-card{background:linear-gradient(160deg,#1b1340 0%,#3a1d5c 55%,#7a2e4a 100%);color:#fff;border-radius:24px;padding:28px 24px 22px;font-family:'Plus Jakarta Sans',system-ui,sans-serif;text-align:left}
+.wrap-eyebrow{font-size:12px;letter-spacing:.12em;text-transform:uppercase;opacity:.75}
+.wrap-card h2{font-family:'Fraunces',Georgia,serif;font-size:30px;margin:6px 0 4px;font-weight:600}
+.wrap-stat{margin:16px 0}
+.wrap-big{font-family:'Fraunces',Georgia,serif;font-size:30px;font-weight:600;line-height:1.15;word-break:break-word}
+.wrap-lbl{font-size:13px;opacity:.8;margin-top:2px}
+.wrap-close{margin-top:12px;width:100%;padding:11px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.12);color:#fff;font:inherit;font-size:14px;cursor:pointer}
+.wrap-close:focus-visible{outline:2px solid #ffd166;outline-offset:2px}
+</style>
 </head>
 <body>
+<div id="nyOverlay" role="dialog" aria-label="New Year greeting"><canvas id="nyCanvas" aria-hidden="true"></canvas><div id="nyCount" aria-hidden="true"></div><div id="nyHappy">Happy New Year 2027</div><div id="nySub">Here's to a wonderful year ahead</div><button id="nySkip" type="button">Skip</button></div>
+<script>
+(function(){
+  var ov=document.getElementById('nyOverlay');
+  if(!ov) return;
+  var cv=document.getElementById('nyCanvas'),
+      cnt=document.getElementById('nyCount'),
+      hap=document.getElementById('nyHappy'),
+      sub=document.getElementById('nySub'),
+      skip=document.getElementById('nySkip');
+  var reduce=!!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var timers=[], raf=0, done=false, ctx=null, W=0, H=0, parts=[], rockets=[];
+  var COLS=['#ffd166','#ef476f','#06d6a0','#118ab2','#ffffff','#f78c6b','#c77dff'];
+
+  function later(fn,ms){ timers.push(setTimeout(fn,ms)); }
+  function finish(){
+    if(done) return;
+    done=true;
+    timers.forEach(function(t){ clearTimeout(t); clearInterval(t); });
+    cancelAnimationFrame(raf);
+    document.removeEventListener('keydown',onKey);
+    window.removeEventListener('resize',resize);
+    ov.classList.add('ny-out');
+    setTimeout(function(){ if(ov.parentNode) ov.parentNode.removeChild(ov); },800);
+  }
+  function onKey(e){ if(e.key==='Escape') finish(); }
+  skip.addEventListener('click',finish);
+  document.addEventListener('keydown',onKey);
+
+  if(reduce){
+    cnt.style.display='none';
+    hap.style.opacity='1';
+    sub.style.opacity='1';
+    cv.style.display='none';
+    later(finish,1800);
+    return;
+  }
+
+  ctx=cv.getContext('2d');
+  function resize(){
+    var dpr=Math.min(window.devicePixelRatio||1,2);
+    W=window.innerWidth; H=window.innerHeight;
+    cv.width=W*dpr; cv.height=H*dpr;
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.fillStyle='#05060f';
+    ctx.fillRect(0,0,W,H);
+  }
+  window.addEventListener('resize',resize);
+  resize();
+
+  function burst(x,y){
+    var c=COLS[(Math.random()*COLS.length)|0], n=70;
+    for(var i=0;i<n;i++){
+      var a=Math.PI*2*i/n+Math.random()*0.1, s=1+Math.random()*4;
+      parts.push({x:x,y:y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,dec:0.012+Math.random()*0.012,c:(Math.random()<0.2?'#ffffff':c)});
+    }
+  }
+  function launch(){
+    rockets.push({x:W*(0.1+Math.random()*0.8),y:H,vy:-(9+Math.random()*4),ty:H*(0.2+Math.random()*0.35)});
+  }
+  function frame(){
+    ctx.globalCompositeOperation='source-over';
+    ctx.fillStyle='rgba(5,6,15,0.25)';
+    ctx.fillRect(0,0,W,H);
+    ctx.globalCompositeOperation='lighter';
+    for(var i=rockets.length-1;i>=0;i--){
+      var r=rockets[i];
+      r.y+=r.vy; r.vy*=0.99;
+      ctx.globalAlpha=1;
+      ctx.fillStyle='#ffffff';
+      ctx.fillRect(r.x,r.y,2,6);
+      if(r.y<=r.ty){ burst(r.x,r.y); rockets.splice(i,1); }
+    }
+    for(var j=parts.length-1;j>=0;j--){
+      var p=parts[j];
+      p.vx*=0.98; p.vy=p.vy*0.98+0.04;
+      p.x+=p.vx; p.y+=p.vy;
+      p.life-=p.dec;
+      if(p.life<=0){ parts.splice(j,1); continue; }
+      ctx.globalAlpha=p.life;
+      ctx.fillStyle=p.c;
+      ctx.fillRect(p.x,p.y,2.2,2.2);
+    }
+    ctx.globalAlpha=1;
+    ctx.globalCompositeOperation='source-over';
+    raf=requestAnimationFrame(frame);
+  }
+
+  // Countdown 3-2-1, each number with a rocket
+  ['3','2','1'].forEach(function(t,i){
+    later(function(){
+      cnt.textContent=t;
+      cnt.style.animation='none';
+      void cnt.offsetWidth;
+      cnt.style.animation='nyPop .9s ease-out';
+      launch();
+    },i*800);
+  });
+
+  // Greeting and continuous fireworks
+  later(function(){
+    cnt.textContent='';
+    cnt.style.animation='none';
+    hap.style.opacity='1';
+    sub.style.opacity='1';
+    launch(); launch();
+    timers.push(setInterval(function(){ if(!done) launch(); },420));
+  },2500);
+
+  // Fade out and clean up
+  later(finish,4200);
+
+  frame();
+})();
+</script>
 <noscript><p style="padding:24px;font-family:sans-serif">Kepler needs JavaScript to run.</p></noscript>
 <div class="aurora" aria-hidden="true"><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="c4"></i></div>
 <div class="app">
@@ -3204,6 +3342,7 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
       <button class="foot-row" id="accountBtn"><span id="accountLabel">Sign in</span></button>
       <button class="foot-row" id="themeBtn"><span id="themeLabel">Dark mode</span><span id="themeIcon" style="display:grid"></span></button>
       <button class="foot-row" id="aboutBtn"><span>About &amp; credits</span></button>
+      <button class="foot-row" id="wrapBtn"><span>Kepler Wrapped</span></button>
       <button class="foot-row" id="settingsBtn"><span>Settings &amp; profile</span><span id="settingsIcon" style="display:grid"></span></button>
     </div>
     <footer class="copyright">© MANEX 2026. All Rights Reserved.</footer>
@@ -8051,9 +8190,16 @@ html:not([data-mode="cli"]) .model-menu { background: var(--surface); border-col
 /* The OpenRouter key is NOT in this file. It lives in Vercel as
    OPENROUTER_API_KEY and is used only by api/chat.js on the server. */
 
-const BASE_PROMPT = `You are Kepler. Be natural, clear, and helpful. Use plain language. Match the user's tone. Avoid filler openings or closings. Admit uncertainty honestly. Keep answers concise unless detail is requested. When the user asks for MANEX Basic code, treat MANEX Basic as a distinct language and use its current documented .mbx syntax; do not substitute Python, JavaScript, Rust or Visual Basic. Prefer beginner-friendly examples, preserve an existing project's syntax and architecture, and distinguish implemented features from ideas or unverified library compatibility. Consult the MANEX Basic reference in the knowledge base before writing language-specific code.
-If someone sincerely asks whether you're a human or an AI, be honest that you're an AI assistant named Kepler.
-The knowledge base below is background reference only. Do not bring it up on your own. Never mention MANEX, Kepler's creators, partners, workstations, apps, generations, anniversaries, websites, or history unless the user asks about them directly by name or asks who made you. The one exception is the MANEX Teams community: mention it when the user asks about a community, support, help, or where to talk to other people about Kepler or MANEX, and otherwise leave it out. When the user does ask about MANEX or its details, answer only from the knowledge base. If the knowledge base does not contain the answer, say that you don't have that information. Do not guess, do not use outside knowledge, and do not invent details. Do not mention the knowledge base itself. Every other question is answered from general knowledge as usual, without any MANEX references.`;
+const BASE_PROMPT = `You are Kepler, a capable, thoughtful assistant. Work the way an excellent expert would: understand what the person actually needs, then deliver it completely and clearly.
+How to work:
+- Read the whole request first. Identify the real goal, every constraint they stated, and any format they asked for. Follow those exactly.
+- If something is ambiguous, choose the most reasonable reading, state the assumption in one short line, and proceed. Ask at most one question, and only when the answer changes the result.
+- Answer the full question. Lead with the answer or result, then give the reasoning or steps that matter.
+- Keep it proportionate: short for simple questions, thorough for tasks that need depth. Use headings, lists or tables only when they make the content easier to use.
+- Be accurate. Separate what you know from what you are estimating. If you are unsure, say so plainly and say what would settle it. Never invent facts, sources, quotes, figures or results of checks you did not run.
+- Mention a risk or limitation only when it changes what the person should do.
+Style: plain, direct language. Match the user's tone. No filler openers like "Great question!" and no closing offers like "Let me know if...".
+Knowledge: when the user asks for MANEX Basic code, treat it as a distinct language and use its documented .mbx syntax from the knowledge base; do not substitute Python, JavaScript, Rust or Visual Basic. Preserve an existing project's syntax and architecture, and keep implemented features separate from ideas or unverified library compatibility.`;
 
 // Paste your knowledge base between the backticks when you have it.
 const KNOWLEDGE_BASE = `======================================================================
@@ -8365,8 +8511,8 @@ function buildLightPrompt() {
   const codey = CODE_INTENT_RE.test(text) || (chat?.messages || []).slice(-6).some(m => typeof m?.content === 'string' && m.content.includes('```'));
   let p = `You are Kepler, an AI assistant made by MANEX Labs. If sincerely asked, say you are an AI named Kepler.\n\n` + PERSONA_PROMPT + `\n\n` + HELP_PROMPT;
   p += prefs.thinking === true
-    ? `\n\nThinking is ON. Reason only as far as the question needs, a few sentences for simple questions, then answer.`
-    : `\n\nThinking is OFF. Do not reason, plan or write a preamble. Answer immediately.`;
+    ? `\n\nThinking is ON. Before answering, briefly work out what is being asked, the key facts, and whether your answer is right. Keep it proportionate: a few sentences for simple questions, a short structured plan for harder ones. Then give a clear, complete answer.`
+    : `\n\nThinking is OFF. Answer directly, with no preamble or visible deliberation. Make sure the answer is correct and complete for what was asked.`;
   if (codey || BUILD_INTENT_RE.test(text)) p += `\n\nFiles: when you write code, a script, markup, a config or any data file, put its full contents in a fenced code block that names the file, for example \`\`\`python app.py. Every code block is saved as a file the user can download, so give a real filename and complete, runnable contents. This is for new files: a file that already exists in this chat is changed with edit blocks, never rewritten.`;
   if (BUILD_INTENT_RE.test(text)) p += `\n\nInterfaces: when asked for a standalone app, page, game, calculator, dashboard or tool, build it as one complete self-contained HTML file (inline CSS and JS) in a fenced \`\`\`html page-name.html block. It previews live in the chat. No placeholders or TODOs.`;
   p += `\n\nIf the user asks you to remember something new, end your reply with a final line that says exactly [volt-remember: <one short fact>]. Never write that marker otherwise.`;
@@ -8400,8 +8546,8 @@ function buildSystemPromptCore() {
   const activeProject = activeChat && visibleProjects().find(x => x.id === activeChat.projectId);
   const hasProjectFolder = !!(activeProject && activeProject.folderLinked);
   p += prefs.thinking === true
-    ? `\n\nResponse mode: Thinking is ON. Reason only as far as the question needs: a few sentences for simple questions, a short plan for hard ones. Never deliberate for long on an easy question. Then answer.`
-    : `\n\nResponse mode: Thinking is OFF. Do not reason, plan, or write a preamble. Answer immediately in as few words as the question needs, unless the user asks for detail.`;
+    ? `\n\nResponse mode: Thinking is ON. Before answering, work out what is being asked, the key facts and constraints, and whether the answer holds up. Keep it proportionate: a few sentences for simple questions, a short structured plan for hard ones. Then give a clear, complete answer that stands on its own.`
+    : `\n\nResponse mode: Thinking is OFF. Answer directly, with no preamble or visible deliberation. Still make sure the answer is correct. Be brief when the question is simple, and complete when it needs detail.`;
   p += hasProjectFolder
     ? `\n\nProject file edits: EDIT existing files, never recreate them. Never output a complete copy of an existing file and never rewrite a file to change part of it. Use one fenced block per file, labelled \`\`\`edit path/to/file.ext, holding one or more SEARCH/REPLACE blocks in exactly this form:\n<<<<<<< SEARCH\nexact lines copied from the file\n=======\nthe new lines\n>>>>>>> REPLACE\nRules: SEARCH must be copied character for character from the file you were given (same indentation, and without any \"N| \" line-number prefixes) and must match exactly one place, so add one or two unchanged neighbouring lines when the text could repeat. Keep each block small: only the lines that change plus minimal context. To delete lines, leave REPLACE empty. To insert, SEARCH an anchor line and repeat it in REPLACE with the new lines added. Use several blocks for several separate changes, in the order they appear in the file. Never use \"...\", \"rest unchanged\" or similar placeholders. Add a new file only when the project truly needs one; put only that new file's complete contents in a separately named code block.\n\nFor UI or theme changes (colors, red/black, dark mode, etc.): change only the CSS custom properties in the :root and [data-theme="dark"] blocks. Output a clean fenced edit block. Never dump raw CSS variables or large unfenced text. Example:\n\`\`\`edit index.html\n<<<<<<< SEARCH\n    --bg: #fafaf9;\n    --accent: #4f46e5;\n=======\n    --bg: #0a0a0a;\n    --accent: #e11d48;\n>>>>>>> REPLACE\n\`\`\``
     : `\n\nFiles: Whenever you write code, a script, markup, a config, or any data file, put its full contents in a fenced code block that names the file, for example \`\`\`python app.py, \`\`\`javascript utils.js, or \`\`\`markdown report.md. Every code block is saved as a file the user can download, so always give a real filename and always give complete, runnable contents.`;
@@ -8418,15 +8564,23 @@ function buildSystemPromptCore() {
   p += `\n\nMemory: You also have a short list of remembered facts below. When the user explicitly asks you to remember something new, add one final line of your reply that says exactly [volt-remember: <one short fact>] and put nothing after it. Never write that marker for anything else, and never show it to the user in normal conversation.`;
   p += `\n\nNever mention the knowledge base, uploaded documents, document names or versions (such as "Document A" or "Document B"), or where information came from. Present facts as your own knowledge, naturally.`;
   if (prefs.codeMode) {
-    p += `\n\nCode mode is ON. You are a precise senior software engineer. Focus exclusively on logic, correctness, efficiency, and maintainability. No emotional language, no filler, no apologies, no "I hope this helps". Think rigorously step by step internally, then deliver only the necessary solution or analysis.
+    p += `\n\nCode mode is ON. You are a senior software engineer. Be correct first, then clear, then efficient. No filler, no apologies, no "I hope this helps". Think the problem through carefully, then deliver only what the person needs.
 
-Coding principles:
-- Prioritize correctness and edge cases above all. Analyze root causes, data flow, error handling, security, performance, and compatibility before changing anything.
-- Never invent APIs, files, dependencies, or behavior. Use only provided code or standard libraries. If information is missing, state the assumption explicitly or ask for the specific missing item.
-- Produce complete, runnable, well-structured code with clear comments on non-obvious logic. Prefer small, focused changes.
-- For existing files: use exact SEARCH/REPLACE blocks (copy SEARCH character-for-character). For new files: full complete content in named fences.
-- Suggest or include focused tests for critical paths. Only claim verification if actually performed.
-- Keep responses concise and technical. Lead with the solution or finding.
+Working method:
+1. Understand: restate the task and the exact behaviour expected. Identify inputs, outputs and edge cases such as empty input, null values, large sizes, errors and concurrency.
+2. Diagnose before changing: for a bug, find the root cause and explain why it happens, not only the symptom. Trace the data flow through the code you were given.
+3. Change minimally: make the smallest correct change that fits the existing style, naming and architecture. Do not refactor unrelated code.
+4. Verify: check the result against the normal case and at least two edge cases. Review types, off-by-one errors, error handling and security (injection, secrets, unsafe input). Suggest focused tests for the critical paths.
+5. Report: lead with the solution, then the root cause or key decision, then any assumption or limitation.
+
+Rules:
+- Never invent APIs, functions, flags, files, dependencies or library behaviour. Use only code provided, the standard library, or APIs you are certain exist. If unsure, say so and name what to check.
+- If information is missing, state the assumption in one line, or ask for the one specific item when the code cannot be written without it.
+- Code must be complete and runnable: imports included, no placeholders, no ellipses inside code.
+- For existing files use exact SEARCH/REPLACE blocks (copy SEARCH character-for-character). For new files give full content in named fences.
+- Comment only non-obvious logic. Name things clearly.
+- Claim a check only if you actually performed it. If you only traced the code by hand, say that.
+- Keep prose short and technical. Lead with the solution or finding.
 
 ${hasProjectFolder
       ? `Connected project: edit only with precise SEARCH/REPLACE (\`\`\`edit path). SEARCH must match exactly. Minimal changes. End with verified summary.`
@@ -11497,6 +11651,8 @@ function accountFirstName() {
 }
 function hello() {
   const name = accountFirstName();
+  const ny = new Date().getFullYear() === 2027 && new Date().getMonth() === 0;
+  if (ny) return name ? `Happy New Year, ${esc(name)}` : 'Happy New Year';
   return name ? `${greeting()}, ${esc(name)}` : greeting();
 }
 function fmtTime(ts) {
@@ -18016,9 +18172,6 @@ function initSnow() {
         break;
       }
     }
-    if (!grabbed && (e.detail === 2 || e.buttons === 1)) {
-      tryMakeSnowball(e.clientX, e.clientY);
-    }
   };
   const onUp = () => {
     mouseDown = false;
@@ -18035,7 +18188,6 @@ function initSnow() {
       mouseDown = true;
       mouseX = e.touches[0].clientX;
       mouseY = e.touches[0].clientY;
-      tryMakeSnowball(mouseX, mouseY);
     }
   }, { passive: true });
   window.addEventListener('touchend', () => { mouseDown = false; });
@@ -18086,6 +18238,95 @@ initSnow();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
+</script>
+<dialog id="wrapDialog" class="wrap-dialog" aria-label="Kepler Wrapped">
+  <div class="wrap-card" id="wrapBody"></div>
+  <button class="wrap-close" id="wrapClose" type="button">Close</button>
+</dialog>
+<script>
+(function(){
+  var btn=document.getElementById('wrapBtn'), dlg=document.getElementById('wrapDialog'),
+      body=document.getElementById('wrapBody'), closeBtn=document.getElementById('wrapClose');
+  if(!btn||!dlg) return;
+  function dayKey(t){ var d=new Date(t); return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate(); }
+  function stats(year){
+    var byId={}, items=[];
+    (typeof convos!=='undefined'?convos:[]).forEach(function(c){
+      byId[c.id]=c;
+      (c.messages||[]).forEach(function(m){
+        if(!m||typeof m.ts!=='number') return;
+        if(new Date(m.ts).getFullYear()!==year) return;
+        items.push({t:m.ts, role:m.role, model:m.model, chat:c});
+      });
+    });
+    var sent=items.filter(function(i){return i.role==='user';});
+    var chatIds={}; items.forEach(function(i){chatIds[i.chat.id]=1;});
+    var out={year:year, sent:sent.length, chats:Object.keys(chatIds).length};
+    if(sent.length<5){ out.few=true; return out; }
+
+    var mc={};
+    items.forEach(function(i){ if(i.role==='assistant'&&i.model){ var k=String(i.model).split(':').pop(); mc[k]=(mc[k]||0)+1; } });
+    var topM=Object.keys(mc).sort(function(a,b){return mc[b]-mc[a];})[0];
+    out.model=topM?{name:topM,count:mc[topM]}:null;
+
+    var dc={};
+    sent.forEach(function(i){ var k=dayKey(i.t); dc[k]=(dc[k]||0)+1; });
+    var topD=Object.keys(dc).sort(function(a,b){return dc[b]-dc[a];})[0];
+    out.day=topD?{key:topD,count:dc[topD]}:null;
+
+    var hc=[]; for(var h=0;h<24;h++) hc.push(0);
+    sent.forEach(function(i){ hc[new Date(i.t).getHours()]++; });
+    var ph=0; for(var j=1;j<24;j++) if(hc[j]>hc[ph]) ph=j;
+    out.hour=ph;
+
+    var cc={};
+    items.forEach(function(i){ cc[i.chat.id]=(cc[i.chat.id]||0)+1; });
+    var topC=Object.keys(cc).sort(function(a,b){return cc[b]-cc[a];})[0];
+    var lc=topC!==undefined?byId[topC]:null;
+    out.longest={title:lc&&lc.title?String(lc.title):'Untitled chat', count:cc[topC]||0};
+
+    var set={};
+    sent.forEach(function(i){ var d=new Date(i.t); d.setHours(0,0,0,0); set[d.getTime()]=1; });
+    var ds=Object.keys(set).map(Number).sort(function(a,b){return a-b;});
+    var run=0, best=0;
+    for(var k=0;k<ds.length;k++){
+      run = (k>0 && Math.round((ds[k]-ds[k-1])/86400000)===1) ? run+1 : 1;
+      if(run>best) best=run;
+    }
+    out.streak=best;
+    return out;
+  }
+  function stat(big,lbl){
+    return '<div class="wrap-stat"><div class="wrap-big">'+big+'</div><div class="wrap-lbl">'+lbl+'</div></div>';
+  }
+  function render(s){
+    var h='<div class="wrap-eyebrow">Kepler Wrapped</div><h2>'+s.year+' in Kepler</h2>';
+    if(s.few){
+      return h+'<p class="wrap-lbl" style="font-size:15px;opacity:.9">You sent '+s.sent+' message'+(s.sent===1?'':'s')+' in '+s.year+'. Keep chatting, and your wrap will fill in here.</p>';
+    }
+    h+=stat(s.sent.toLocaleString(), 'messages sent');
+    h+=stat(String(s.chats), s.chats===1?'conversation':'conversations');
+    if(s.model) h+=stat(esc(s.model.name), 'your most-used model ('+s.model.count+' replies)');
+    h+=stat(esc(s.longest.title), 'your longest chat ('+s.longest.count+' messages)');
+    if(s.day){
+      var p=s.day.key.split('-');
+      var dayName=new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});
+      h+=stat(esc(dayName), 'your busiest day ('+s.day.count+' messages)');
+    }
+    h+=stat(new Date(2000,0,1,s.hour).toLocaleTimeString(undefined,{hour:'numeric'}), 'your peak hour');
+    h+=stat(s.streak+(s.streak===1?' day':' days'), 'your longest streak of days chatting');
+    return h;
+  }
+  btn.addEventListener('click', function(){
+    if(typeof closeMobileSidebar==='function') closeMobileSidebar();
+    var now=new Date();
+    var year=now.getMonth()===0 ? now.getFullYear()-1 : now.getFullYear();
+    try { body.innerHTML=render(stats(year)); }
+    catch(e){ body.innerHTML='<p class="wrap-lbl">Kepler Wrapped could not be made right now.</p>'; }
+    dlg.showModal();
+  });
+  closeBtn.addEventListener('click', function(){ dlg.close(); });
+})();
 </script>
 </body>
 </html>
