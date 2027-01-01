@@ -3186,6 +3186,21 @@ html:not([data-mode="cli"]) .list{padding-bottom:16px}
 .ac-empty{padding:30px 8px;text-align:center;color:var(--muted,#888);font-size:14px}
 .ac-close{margin:4px 22px 20px;padding:11px;border-radius:999px;border:1px solid var(--border,#ddd);background:none;color:inherit;font:inherit;font-size:14px;cursor:pointer}
 :root:has(.sidebar.open) .snow-screen{visibility:hidden}
+.wrap-share{margin-top:22px;width:100%;padding:13px;border-radius:999px;border:0;background:#fff;color:#1b1340;font:inherit;font-size:15px;font-weight:600;cursor:pointer}
+.wrap-share:focus-visible{outline:2px solid #ffd166;outline-offset:2px}
+.wrap-share[hidden]{display:none}
+.wrap-card{position:relative;overflow:hidden;background-size:200% 200%;animation:wrapDrift 14s ease-in-out infinite}
+.wrap-card::before{content:"";position:absolute;inset:-40%;z-index:0;background:radial-gradient(circle at 72% 18%,rgba(255,209,102,.28),transparent 42%),radial-gradient(circle at 20% 85%,rgba(239,71,111,.22),transparent 40%);animation:wrapGlow 10s ease-in-out infinite alternate;pointer-events:none}
+.wrap-card>*{position:relative;z-index:1}
+.wrap-card .wrap-eyebrow{animation:wrapIn .9s ease both}
+.wrap-card h2{animation:wrapIn .9s .12s ease both}
+.wrap-stat{animation:wrapUp .8s cubic-bezier(.2,.7,.2,1) both}
+.wrap-big{text-shadow:0 0 26px rgba(255,209,102,.35)}
+@keyframes wrapDrift{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+@keyframes wrapGlow{from{transform:translate(-6%,-4%) scale(1)}to{transform:translate(6%,4%) scale(1.15)}}
+@keyframes wrapUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}
+@keyframes wrapIn{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.wrap-card,.wrap-card::before,.wrap-card .wrap-eyebrow,.wrap-card h2,.wrap-stat{animation:none!important}}
 </style>
 </head>
 <body>
@@ -18268,6 +18283,7 @@ initSnow();
 </script>
 <dialog id="wrapDialog" class="wrap-dialog" aria-label="Kepler Wrapped">
   <div class="wrap-card" id="wrapBody"></div>
+  <button class="wrap-share" id="wrapShare" type="button">Share my Wrapped</button>
   <button class="wrap-close" id="wrapClose" type="button">Close</button>
 </dialog>
 <script>
@@ -18348,7 +18364,10 @@ initSnow();
     if(typeof closeMobileSidebar==='function') closeMobileSidebar();
     var now=new Date();
     var year=now.getMonth()===0 ? now.getFullYear()-1 : now.getFullYear();
-    try { body.innerHTML=render(stats(year)); }
+    try {
+      body.innerHTML=render(stats(year));
+      body.querySelectorAll('.wrap-stat').forEach(function(el,i){ el.style.animationDelay=(0.4+i*0.45)+'s'; });
+    }
     catch(e){ body.innerHTML='<p class="wrap-lbl">Kepler Wrapped could not be made right now.</p>'; }
     dlg.showModal();
   });
@@ -18410,6 +18429,61 @@ initSnow();
   });
   closeBtn.addEventListener('click', function(){ dlg.close(); });
   dlg.addEventListener('click', function(e){ if(e.target===dlg) dlg.close(); });
+})();
+</script>
+<script>
+(function(){
+  var body=document.getElementById('wrapBody'), shareBtn=document.getElementById('wrapShare'), opener=document.getElementById('wrapBtn');
+  if(!body||!shareBtn||!opener) return;
+  function makeImage(){
+    var W=1080, H=1350, c=document.createElement('canvas');
+    c.width=W; c.height=H;
+    var x=c.getContext('2d');
+    var g=x.createLinearGradient(0,0,W,H);
+    g.addColorStop(0,'#1b1340'); g.addColorStop(0.55,'#3a1d5c'); g.addColorStop(1,'#7a2e4a');
+    x.fillStyle=g; x.fillRect(0,0,W,H);
+    x.fillStyle='#ffffff';
+    x.textBaseline='top';
+    x.globalAlpha=0.75; x.font='500 34px system-ui, sans-serif';
+    x.fillText('KEPLER WRAPPED', 80, 90, 920); x.globalAlpha=1;
+    var h=body.querySelector('h2');
+    x.font='600 92px Georgia, serif';
+    x.fillText(h?h.textContent:'Kepler', 80, 140, 920);
+    var y=300;
+    var stats=body.querySelectorAll('.wrap-stat');
+    stats.forEach(function(st){
+      if(y>1170) return;
+      var b=st.querySelector('.wrap-big'), l=st.querySelector('.wrap-lbl');
+      x.font='600 60px Georgia, serif';
+      x.fillText(b?b.textContent:'', 80, y, 920);
+      x.globalAlpha=0.85; x.font='400 30px system-ui, sans-serif';
+      x.fillText(l?l.textContent:'', 80, y+78, 920); x.globalAlpha=1;
+      y+=180;
+    });
+    x.globalAlpha=0.7; x.font='400 28px system-ui, sans-serif';
+    x.fillText('Made with Kepler', 80, 1270, 920); x.globalAlpha=1;
+    return c;
+  }
+  opener.addEventListener('click', function(){
+    setTimeout(function(){ shareBtn.hidden = !body.querySelector('.wrap-stat'); }, 0);
+  });
+  shareBtn.addEventListener('click', function(){
+    var canvas;
+    try { canvas=makeImage(); } catch(e){ return; }
+    canvas.toBlob(function(blob){
+      if(!blob) return;
+      var file=new File([blob],'kepler-wrapped.png',{type:'image/png'});
+      if(navigator.canShare && navigator.canShare({files:[file]})){
+        navigator.share({files:[file], title:'My Kepler Wrapped', text:'My year in Kepler'}).catch(function(){});
+        return;
+      }
+      var url=URL.createObjectURL(blob);
+      var a=document.createElement('a');
+      a.href=url; a.download='kepler-wrapped.png';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
+    }, 'image/png');
+  });
 })();
 </script>
 </body>
